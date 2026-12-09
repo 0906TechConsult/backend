@@ -1,0 +1,146 @@
+package domain
+
+import (
+	"encoding/json"
+	"time"
+)
+
+type Role string
+
+const (
+	RoleAdmin   Role = "admin"
+	RoleStaff   Role = "staff"
+	RolePartner Role = "partner"
+)
+
+type InquiryType string
+
+const (
+	InquiryTypeInvestor         InquiryType = "investor"
+	InquiryTypeFounder          InquiryType = "founder"
+	InquiryTypeEnterpriseClient InquiryType = "enterprise_client"
+	InquiryTypeGeneral          InquiryType = "general"
+)
+
+func (t InquiryType) Valid() bool {
+	switch t {
+	case InquiryTypeInvestor, InquiryTypeFounder, InquiryTypeEnterpriseClient, InquiryTypeGeneral:
+		return true
+	default:
+		return false
+	}
+}
+
+type InquiryStatus string
+
+const (
+	InquiryStatusNew       InquiryStatus = "new"
+	InquiryStatusReviewing InquiryStatus = "reviewing"
+	InquiryStatusContacted InquiryStatus = "contacted"
+	InquiryStatusArchived  InquiryStatus = "archived"
+)
+
+func (s InquiryStatus) Valid() bool {
+	switch s {
+	case InquiryStatusNew, InquiryStatusReviewing, InquiryStatusContacted, InquiryStatusArchived:
+		return true
+	default:
+		return false
+	}
+}
+
+type User struct {
+	ID           string    `json:"id"`
+	Email        string    `json:"email"`
+	FullName     string    `json:"full_name"`
+	PasswordHash string    `json:"-"`
+	Role         Role      `json:"role"`
+	IsActive     bool      `json:"is_active"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+type Inquiry struct {
+	ID             string          `json:"id"`
+	InquiryType    InquiryType     `json:"inquiry_type"`
+	FullName       string          `json:"full_name"`
+	Email          string          `json:"email"`
+	Company        string          `json:"company,omitempty"`
+	RoleTitle      string          `json:"role_title,omitempty"`
+	BudgetTier     string          `json:"budget_tier,omitempty"`
+	Message        string          `json:"message"`
+	Status         InquiryStatus   `json:"status"`
+	AssignedTo     *string         `json:"assigned_to,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key,omitempty"`
+	Metadata       json.RawMessage `json:"metadata,omitempty"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+}
+
+type InquiryWithAttachments struct {
+	Inquiry
+	Attachments []Attachment `json:"attachments"`
+}
+
+type Service struct {
+	ID           string          `json:"id"`
+	Slug         string          `json:"slug"`
+	Title        string          `json:"title"`
+	Summary      string          `json:"summary"`
+	Deliverables json.RawMessage `json:"deliverables"`
+	IsPublished  bool            `json:"is_published"`
+	SortOrder    int             `json:"sort_order"`
+	CreatedAt    time.Time       `json:"created_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+}
+
+type AttachmentStatus string
+
+const (
+	AttachmentPending  AttachmentStatus = "pending"
+	AttachmentVerified AttachmentStatus = "verified"
+	AttachmentDeleted  AttachmentStatus = "deleted"
+)
+
+type Attachment struct {
+	ID          string           `json:"id"`
+	InquiryID   *string          `json:"inquiry_id,omitempty"`
+	S3Key       string           `json:"s3_key"`
+	Filename    string           `json:"filename"`
+	ContentType string           `json:"content_type"`
+	SizeBytes   int64            `json:"size_bytes"`
+	Status      AttachmentStatus `json:"status"`
+	CreatedAt   time.Time        `json:"created_at"`
+}
+
+type OutboxStatus string
+
+const (
+	OutboxPending   OutboxStatus = "pending"
+	OutboxProcessed OutboxStatus = "processed"
+	OutboxFailed    OutboxStatus = "failed"
+)
+
+type OutboxEvent struct {
+	ID            string          `json:"id"`
+	AggregateType string          `json:"aggregate_type"`
+	AggregateID   string          `json:"aggregate_id"`
+	EventType     string          `json:"event_type"`
+	Payload       json.RawMessage `json:"payload"`
+	Status        OutboxStatus    `json:"status"`
+	Attempts      int             `json:"attempts"`
+	NextRetryAt   time.Time       `json:"next_retry_at"`
+	CreatedAt     time.Time       `json:"created_at"`
+}
+
+type AuditLog struct {
+	ID           string          `json:"id"`
+	ActorID      *string         `json:"actor_id,omitempty"`
+	Action       string          `json:"action"`
+	ResourceType string          `json:"resource_type"`
+	ResourceID   string          `json:"resource_id"`
+	IPAddress    string          `json:"ip_address,omitempty"`
+	UserAgent    string          `json:"user_agent,omitempty"`
+	Changes      json.RawMessage `json:"changes,omitempty"`
+	CreatedAt    time.Time       `json:"created_at"`
+}

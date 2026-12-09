@@ -1,0 +1,321 @@
+package httptransport
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/0906TechConsult/backend/internal/domain"
+	"github.com/0906TechConsult/backend/internal/observability"
+	"github.com/0906TechConsult/backend/internal/service"
+	"github.com/go-chi/chi/v5"
+)
+
+const maxJSONBodyBytes = 1 << 20 // 1 MiB
+
+// ReadinessChecker checks backing store connectivity for /readyz.
+type ReadinessChecker interface {
+	Ping(ctx context.Context) error
+}
+
+type Handler struct {
+	svc   *service.AppService
+	db    ReadinessChecker
+	redis ReadinessChecker
+	log   *slog.Logger
+}
+
+func NewHandler(svc *service.AppService, db, rdb ReadinessChecker, log *slog.Logger) *Handler {
+	return &Handler{
+		svc:   svc,
+		db:    db,
+		redis: rdb,
+		log:   log,
+	}
+}
+
+func (h *Handler) Healthz(w http.ResponseWriter, _ *http.Request) {
+	WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *Handler) Readyz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+
+	if err := h.db.Ping(ctx); err != nil {
+		WriteError(w, r, h.log, domain.ErrInternal)
+		return
+	}
+	if h.redis != nil {
+		if err := h.redis.Ping(ctx); err != nil {
+			WriteError(w, r, h.log, domain.ErrInternal)
+			return
+		}
+	}
+	WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+}
+
+func (h *Handler) ListServices(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListServices(r.Context())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"services": items})
+}
+
+func (h *Handler) SubmitInquiry(w http.ResponseWriter, r *http.Request) {
+	var in service.CreateInquiryInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	if in.IdempotencyKey == "" {
+		in.IdempotencyKey = strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	}
+
+	inq, err := h.svc.SubmitInquiry(r.Context(), in, clientIP(r), r.UserAgent())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, inq)
+}
+
+type presignRequest struct {
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	SizeBytes   int64  `json:"size_bytes"`
+}
+
+func (h *Handler) PresignUpload(w http.ResponseWriter, r *http.Request) {
+	var req presignRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+
+	res, err := h.svc.PresignUpload(r.Context(), req.Filename, req.ContentType, req.SizeBytes)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, res)
+}
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	var req loginRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+
+	pair, err := h.svc.Login(r.Context(), req.Email, req.Password)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, pair)
+}
+
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
+	var req refreshRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+
+	pair, err := h.svc.Refresh(r.Context(), req.RefreshToken)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, pair)
+}
+
+func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
+	var req refreshRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+
+	if err := h.svc.Logout(r.Context(), req.RefreshToken); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]bool{"logged_out": true})
+}
+
+func (h *Handler) AdminListInquiries(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	items, err := h.svc.ListInquiries(r.Context(), q.Get("status"), q.Get("inquiry_type"), limit, offset)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"inquiries": items})
+}
+
+type updateStatusRequest struct {
+	Status domain.InquiryStatus `json:"status"`
+}
+
+func (h *Handler) AdminUpdateInquiryStatus(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req updateStatusRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+
+	inq, err := h.svc.UpdateInquiryStatus(r.Context(), id, req.Status, observability.ActorIDFromContext(r.Context()), clientIP(r), r.UserAgent())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, inq)
+}
+
+func (h *Handler) AuthMe(w http.ResponseWriter, r *http.Request) {
+	actorID := observability.ActorIDFromContext(r.Context())
+	user, err := h.svc.GetCurrentUser(r.Context(), actorID)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, user)
+}
+
+func (h *Handler) AdminGetInquiry(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	inq, err := h.svc.GetInquiry(r.Context(), id)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, inq)
+}
+
+func (h *Handler) AdminGetAttachmentURL(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	url, err := h.svc.GetAttachmentDownloadURL(r.Context(), id)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]string{"download_url": url})
+}
+
+func (h *Handler) AdminListServices(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListAllServices(r.Context())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"services": items})
+}
+
+func (h *Handler) AdminCreateService(w http.ResponseWriter, r *http.Request) {
+	var in service.ServiceInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	svc, err := h.svc.CreateService(r.Context(), in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, svc)
+}
+
+func (h *Handler) AdminUpdateService(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var in service.ServiceInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	svc, err := h.svc.UpdateService(r.Context(), id, in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, svc)
+}
+
+func (h *Handler) AdminDeleteService(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := h.svc.DeleteService(r.Context(), id); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (h *Handler) AdminListUsers(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	users, err := h.svc.ListUsers(r.Context(), limit, offset)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"users": users})
+}
+
+func (h *Handler) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
+	var in service.CreateUserInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	u, err := h.svc.CreateUser(r.Context(), in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, u)
+}
+
+func (h *Handler) AdminListAuditLogs(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	logs, err := h.svc.ListAuditLogs(r.Context(), limit, offset)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"audit_logs": logs})
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return domain.NewValidationError("malformed JSON payload", map[string]string{
+			"body": err.Error(),
+		})
+	}
+	return nil
+}

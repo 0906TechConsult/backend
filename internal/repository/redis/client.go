@@ -1,0 +1,151 @@
+package redis
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/0906TechConsult/backend/internal/config"
+	"github.com/redis/go-redis/v9"
+)
+
+var ErrLockNotAcquired = errors.New("distributed lock not acquired")
+
+var unlockScript = redis.NewScript(`
+if redis.call("get", KEYS[1]) == ARGV[1] then
+	return redis.call("del", KEYS[1])
+end
+return 0
+`)
+
+var rateLimitScript = redis.NewScript(`
+local current = redis.call("INCR", KEYS[1])
+if current == 1 then
+	redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return current
+`)
+
+// Client wraps go-redis with enterprise primitives: rate limiting, distributed locks,
+// refresh-token session management, and JSON response caching.
+type Client struct {
+	rdb *redis.Client
+}
+
+// NewClient initializes and pings the Redis connection.
+func NewClient(ctx context.Context, cfg config.RedisConfig) (*Client, error) {
+	opts := &redis.Options{
+		Addr:         cfg.Addr,
+		Password:     cfg.Password,
+		DB:           cfg.DB,
+		DialTimeout:  5 * time.Second,
+		ReadTimeout:  3 * time.Second,
+		WriteTimeout: 3 * time.Second,
+	}
+	if cfg.TLS {
+		opts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+
+	rdb := redis.NewClient(opts)
+	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if err := rdb.Ping(pingCtx).Err(); err != nil {
+		_ = rdb.Close()
+		return nil, fmt.Errorf("ping redis: %w", err)
+	}
+
+	return &Client{rdb: rdb}, nil
+}
+
+func (c *Client) Close() error {
+	return c.rdb.Close()
+}
+
+func (c *Client) Ping(ctx context.Context) error {
+	return c.rdb.Ping(ctx).Err()
+}
+
+// AllowRate checks and increments a fixed-window counter for key within windowSeconds.
+// Returns (allowed, remaining, err).
+func (c *Client) AllowRate(ctx context.Context, key string, limit int, window time.Duration) (bool, int, error) {
+	windowSec := max(int(window.Seconds()), 1)
+	res, err := rateLimitScript.Run(ctx, c.rdb, []string{key}, windowSec).Int()
+	if err != nil {
+		return false, 0, fmt.Errorf("rate limit script: %w", err)
+	}
+	remaining := max(limit-res, 0)
+	return res <= limit, remaining, nil
+}
+
+// AcquireLock attempts to acquire a distributed lock using SET NX PX.
+func (c *Client) AcquireLock(ctx context.Context, key, token string, ttl time.Duration) error {
+	ok, err := c.rdb.SetNX(ctx, "lock:"+key, token, ttl).Result()
+	if err != nil {
+		return fmt.Errorf("acquire lock: %w", err)
+	}
+	if !ok {
+		return ErrLockNotAcquired
+	}
+	return nil
+}
+
+// ReleaseLock safely releases a distributed lock only if the caller owns token.
+func (c *Client) ReleaseLock(ctx context.Context, key, token string) error {
+	_, err := unlockScript.Run(ctx, c.rdb, []string{"lock:" + key}, token).Result()
+	return err
+}
+
+// StoreRefreshToken stores a refresh token ID mapped to a user ID.
+func (c *Client) StoreRefreshToken(ctx context.Context, tokenID, userID string, ttl time.Duration) error {
+	return c.rdb.Set(ctx, "refresh:"+tokenID, userID, ttl).Err()
+}
+
+// ValidateAndRotateRefreshToken atomically verifies and deletes an existing refresh token.
+func (c *Client) ValidateAndRotateRefreshToken(ctx context.Context, tokenID string) (string, error) {
+	userID, err := c.rdb.GetDel(ctx, "refresh:"+tokenID).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("getdel refresh token: %w", err)
+	}
+	return userID, nil
+}
+
+// RevokeRefreshToken deletes a refresh token from Redis.
+func (c *Client) RevokeRefreshToken(ctx context.Context, tokenID string) error {
+	return c.rdb.Del(ctx, "refresh:"+tokenID).Err()
+}
+
+// SetJSON caches a JSON-serializable value with TTL.
+func (c *Client) SetJSON(ctx context.Context, key string, value any, ttl time.Duration) error {
+	b, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return c.rdb.Set(ctx, "cache:"+key, b, ttl).Err()
+}
+
+// GetJSON retrieves a cached JSON value into dst. Returns (true, nil) on cache hit.
+func (c *Client) GetJSON(ctx context.Context, key string, dst any) (bool, error) {
+	b, err := c.rdb.Get(ctx, "cache:"+key).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal(b, dst); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// DeleteCache invalidates a cached key.
+func (c *Client) DeleteCache(ctx context.Context, key string) error {
+	return c.rdb.Del(ctx, "cache:"+key).Err()
+}

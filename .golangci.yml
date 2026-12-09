@@ -1,0 +1,16 @@
+version: "2"
+
+linters:
+  enable:
+    - bodyclose
+    - errcheck
+    - gosec
+    - govet
+    - ineffassign
+    - revive
+    - sqlclosecheck
+    - staticcheck
+    - unused
+
+run:
+  timeout: 5m

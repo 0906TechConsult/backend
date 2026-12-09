@@ -128,4 +128,36 @@ func TestRouterRBACEnforcement(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 Forbidden for staff role on admin-only endpoint, got %d", rec.Code)
 	}
+
+	// Invalid UUID on admin inquiry lookup must return 422 (never 500 or ERROR log)
+	uuidReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/inquiries/not-a-uuid", nil)
+	uuidReq.Header.Set("Authorization", "Bearer "+staffToken)
+	uuidRec := httptest.NewRecorder()
+	router.ServeHTTP(uuidRec, uuidReq)
+
+	if uuidRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 Unprocessable Entity for invalid UUID, got %d", uuidRec.Code)
+	}
+
+	// Trailing JSON garbage must be rejected with 422
+	trailingReq := httptest.NewRequest(http.MethodPost, "/api/v1/inquiries", strings.NewReader(`{"inquiry_type":"general"}{"extra":1}`))
+	trailingRec := httptest.NewRecorder()
+	router.ServeHTTP(trailingRec, trailingReq)
+
+	if trailingRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for trailing JSON data, got %d", trailingRec.Code)
+	}
+
+	// Confirm zero ERROR logs across all negative security/validation cases
+	for _, line := range strings.Split(strings.TrimSpace(logBuf.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err == nil {
+			if lvl, ok := entry["level"].(string); ok && lvl == "ERROR" {
+				t.Fatalf("unexpected ERROR log on 4xx client response: %s", line)
+			}
+		}
+	}
 }

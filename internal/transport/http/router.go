@@ -48,14 +48,15 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 			auth.With(RateLimitMiddleware(rdb, log, "auth", cfg.Rate.AuthRPM)).
 				Post("/login", h.Login)
 			auth.Post("/refresh", h.Refresh)
-			auth.Post("/logout", h.Logout)
-			auth.With(AuthMiddleware(cfg.Security.JWTSecret, log)).
+			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
+				Post("/logout", h.Logout)
+			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
 				Get("/me", h.AuthMe)
 		})
 
 		// Protected Admin / Staff / Partner Portal
 		v1.Route("/admin", func(admin chi.Router) {
-			admin.Use(AuthMiddleware(cfg.Security.JWTSecret, log, domain.RoleAdmin, domain.RoleStaff, domain.RolePartner))
+			admin.Use(AuthMiddleware(cfg.Security.JWTSecret, rdb, log, domain.RoleAdmin, domain.RoleStaff, domain.RolePartner))
 			admin.Get("/inquiries", h.AdminListInquiries)
 			admin.Get("/inquiries/{id}", h.AdminGetInquiry)
 			admin.Patch("/inquiries/{id}/status", h.AdminUpdateInquiryStatus)
@@ -63,9 +64,9 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 			admin.Get("/services", h.AdminListServices)
 			admin.Get("/audit-logs", h.AdminListAuditLogs)
 
-			// Strict Admin-only mutations
+			// Strict Admin-only mutations (reuses verified context role without re-parsing JWT)
 			admin.Group(func(strict chi.Router) {
-				strict.Use(AuthMiddleware(cfg.Security.JWTSecret, log, domain.RoleAdmin))
+				strict.Use(RequireRole(log, domain.RoleAdmin))
 				strict.Post("/services", h.AdminCreateService)
 				strict.Patch("/services/{id}", h.AdminUpdateService)
 				strict.Delete("/services/{id}", h.AdminDeleteService)

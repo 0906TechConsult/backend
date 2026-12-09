@@ -102,6 +102,27 @@ func (s *AppService) SubmitInquiry(ctx context.Context, in CreateInquiryInput, i
 		return nil, domain.NewValidationError("invalid inquiry payload", fields)
 	}
 
+	for _, attID := range in.AttachmentIDs {
+		if _, err := uuid.Parse(attID); err != nil {
+			return nil, domain.NewValidationError("invalid attachment_id", map[string]string{"attachment_ids": "must be valid UUIDs"})
+		}
+		if s.s3 != nil {
+			att, err := s.store.GetAttachmentByID(ctx, attID)
+			if err != nil {
+				return nil, domain.NewValidationError("unknown attachment_id", map[string]string{"attachment_ids": "referenced attachment does not exist"})
+			}
+			exists, err := s.s3.ObjectExists(ctx, att.S3Key)
+			if err != nil || !exists {
+				return nil, domain.NewValidationError("attachment not uploaded to storage", map[string]string{"attachment_ids": "upload must complete before submitting inquiry"})
+			}
+		}
+	}
+
+	encryptedMsg, err := security.EncryptAESGCM(s.cfg.Security.EncryptionKey, []byte(in.Message))
+	if err != nil {
+		return nil, err
+	}
+
 	inq := &domain.Inquiry{
 		InquiryType:    in.InquiryType,
 		FullName:       in.FullName,
@@ -109,7 +130,7 @@ func (s *AppService) SubmitInquiry(ctx context.Context, in CreateInquiryInput, i
 		Company:        strings.TrimSpace(in.Company),
 		RoleTitle:      strings.TrimSpace(in.RoleTitle),
 		BudgetTier:     strings.TrimSpace(in.BudgetTier),
-		Message:        in.Message,
+		Message:        encryptedMsg,
 		Status:         domain.InquiryStatusNew,
 		IdempotencyKey: strings.TrimSpace(in.IdempotencyKey),
 		Metadata:       in.Metadata,
@@ -118,16 +139,28 @@ func (s *AppService) SubmitInquiry(ctx context.Context, in CreateInquiryInput, i
 	if err := s.store.CreateInquiryWithOutbox(ctx, inq, in.AttachmentIDs, "inquiry.submitted", ipAddress, userAgent); err != nil {
 		return nil, err
 	}
+	inq.Message = in.Message
 	return inq, nil
 }
 
 // GetInquiry fetches a single inquiry and its verified attachments.
 func (s *AppService) GetInquiry(ctx context.Context, id string) (*domain.InquiryWithAttachments, error) {
-	return s.store.GetInquiryByID(ctx, id)
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, domain.NewValidationError("invalid inquiry id", map[string]string{"id": "must be a valid UUID"})
+	}
+	res, err := s.store.GetInquiryByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	res.Message = s.decryptMessage(res.Message)
+	return res, nil
 }
 
 // GetAttachmentDownloadURL generates a short-lived presigned GET URL for an attachment.
 func (s *AppService) GetAttachmentDownloadURL(ctx context.Context, attachmentID string) (string, error) {
+	if _, err := uuid.Parse(attachmentID); err != nil {
+		return "", domain.NewValidationError("invalid attachment id", map[string]string{"id": "must be a valid UUID"})
+	}
 	if s.s3 == nil {
 		return "", domain.ErrInternal
 	}
@@ -135,22 +168,50 @@ func (s *AppService) GetAttachmentDownloadURL(ctx context.Context, attachmentID 
 	if err != nil {
 		return "", err
 	}
-	return s.s3.PresignGet(ctx, att.S3Key)
+	return s.s3.PresignGet(ctx, att.S3Key, att.Filename)
 }
 
 // ListInquiries lists inquiries for authorized staff/admin users.
 func (s *AppService) ListInquiries(ctx context.Context, status, inquiryType string, limit, offset int) ([]domain.Inquiry, error) {
-	return s.store.ListInquiries(ctx, status, inquiryType, limit, offset)
+	if status != "" && !domain.InquiryStatus(status).Valid() {
+		return nil, domain.NewValidationError("invalid status filter", map[string]string{"status": "must be new, reviewing, contacted, or archived"})
+	}
+	if inquiryType != "" && !domain.InquiryType(inquiryType).Valid() {
+		return nil, domain.NewValidationError("invalid inquiry_type filter", map[string]string{"inquiry_type": "must be investor, founder, enterprise_client, or general"})
+	}
+	items, err := s.store.ListInquiries(ctx, status, inquiryType, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Message = s.decryptMessage(items[i].Message)
+	}
+	return items, nil
 }
 
 // UpdateInquiryStatus updates inquiry workflow status.
 func (s *AppService) UpdateInquiryStatus(ctx context.Context, id string, status domain.InquiryStatus, actorID, ip, ua string) (*domain.Inquiry, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, domain.NewValidationError("invalid inquiry id", map[string]string{"id": "must be a valid UUID"})
+	}
 	if !status.Valid() {
 		return nil, domain.NewValidationError("invalid status", map[string]string{
 			"status": "must be one of: new, reviewing, contacted, archived",
 		})
 	}
-	return s.store.UpdateInquiryStatus(ctx, id, status, actorID, ip, ua)
+	inq, err := s.store.UpdateInquiryStatus(ctx, id, status, actorID, ip, ua)
+	if err != nil {
+		return nil, err
+	}
+	inq.Message = s.decryptMessage(inq.Message)
+	return inq, nil
+}
+
+func (s *AppService) decryptMessage(stored string) string {
+	if plain, err := security.DecryptAESGCM(s.cfg.Security.EncryptionKey, stored); err == nil {
+		return string(plain)
+	}
+	return stored
 }
 
 // ListServices returns published company services using Redis cache-aside.
@@ -203,6 +264,9 @@ func (s *AppService) CreateService(ctx context.Context, in ServiceInput) (*domai
 
 // UpdateService updates an existing service and invalidates the public services cache.
 func (s *AppService) UpdateService(ctx context.Context, id string, in ServiceInput) (*domain.Service, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, domain.NewValidationError("invalid service id", map[string]string{"id": "must be a valid UUID"})
+	}
 	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
 	in.Title = strings.TrimSpace(in.Title)
 	in.Summary = strings.TrimSpace(in.Summary)
@@ -227,6 +291,9 @@ func (s *AppService) UpdateService(ctx context.Context, id string, in ServiceInp
 
 // DeleteService deletes a service and invalidates the public services cache.
 func (s *AppService) DeleteService(ctx context.Context, id string) error {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.NewValidationError("invalid service id", map[string]string{"id": "must be a valid UUID"})
+	}
 	if err := s.store.DeleteService(ctx, id); err != nil {
 		return err
 	}
@@ -311,8 +378,21 @@ func (s *AppService) Login(ctx context.Context, email, password string) (*TokenP
 		return nil, domain.NewValidationError("email and password are required", nil)
 	}
 
+	if s.redis != nil {
+		if locked, err := s.redis.IsLoginLocked(ctx, email, 5); err == nil && locked {
+			return nil, &domain.AppError{
+				Err:     domain.ErrRateLimited,
+				Code:    "ACCOUNT_LOCKED",
+				Message: "too many failed login attempts, please try again later",
+			}
+		}
+	}
+
 	user, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
+		if s.redis != nil {
+			_ = s.redis.RecordFailedLogin(ctx, email, 15*time.Minute)
+		}
 		return nil, domain.NewUnauthorizedError("invalid credentials")
 	}
 	if !user.IsActive {
@@ -321,9 +401,15 @@ func (s *AppService) Login(ctx context.Context, email, password string) (*TokenP
 
 	ok, err := security.VerifyPassword(password, user.PasswordHash)
 	if err != nil || !ok {
+		if s.redis != nil {
+			_ = s.redis.RecordFailedLogin(ctx, email, 15*time.Minute)
+		}
 		return nil, domain.NewUnauthorizedError("invalid credentials")
 	}
 
+	if s.redis != nil {
+		_ = s.redis.ClearFailedLogins(ctx, email)
+	}
 	return s.issueTokenPair(ctx, user)
 }
 
@@ -345,12 +431,18 @@ func (s *AppService) Refresh(ctx context.Context, refreshToken string) (*TokenPa
 	return s.issueTokenPair(ctx, user)
 }
 
-// Logout revokes a refresh token.
-func (s *AppService) Logout(ctx context.Context, refreshToken string) error {
-	if strings.TrimSpace(refreshToken) == "" {
+// Logout revokes both the refresh token and the active access token JTI.
+func (s *AppService) Logout(ctx context.Context, refreshToken, accessJTI string) error {
+	if s.redis == nil {
 		return nil
 	}
-	return s.redis.RevokeRefreshToken(ctx, refreshToken)
+	if accessJTI != "" {
+		_ = s.redis.RevokeAccessTokenJTI(ctx, accessJTI, s.cfg.Security.AccessTTL)
+	}
+	if strings.TrimSpace(refreshToken) != "" {
+		return s.redis.RevokeRefreshToken(ctx, refreshToken)
+	}
+	return nil
 }
 
 func (s *AppService) issueTokenPair(ctx context.Context, user *domain.User) (*TokenPair, error) {

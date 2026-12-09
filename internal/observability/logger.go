@@ -13,6 +13,8 @@ type ctxKey string
 const (
 	requestIDKey ctxKey = "request_id"
 	actorIDKey   ctxKey = "actor_id"
+	actorRoleKey ctxKey = "actor_role"
+	tokenJTIKey  ctxKey = "token_jti"
 )
 
 var sensitiveKeys = map[string]struct{}{
@@ -95,6 +97,32 @@ func WithActorID(ctx context.Context, actorID string) context.Context {
 // ActorIDFromContext extracts the authenticated actor ID from ctx.
 func ActorIDFromContext(ctx context.Context) string {
 	if v, ok := ctx.Value(actorIDKey).(string); ok {
+		return v
+	}
+	return ""
+}
+
+// WithActorRole attaches an authenticated actor role to ctx.
+func WithActorRole(ctx context.Context, role string) context.Context {
+	return context.WithValue(ctx, actorRoleKey, role)
+}
+
+// ActorRoleFromContext extracts the authenticated actor role from ctx.
+func ActorRoleFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(actorRoleKey).(string); ok {
+		return v
+	}
+	return ""
+}
+
+// WithTokenJTI attaches the verified JWT JTI to ctx.
+func WithTokenJTI(ctx context.Context, jti string) context.Context {
+	return context.WithValue(ctx, tokenJTIKey, jti)
+}
+
+// TokenJTIFromContext extracts the JWT JTI from ctx.
+func TokenJTIFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(tokenJTIKey).(string); ok {
 		return v
 	}
 	return ""

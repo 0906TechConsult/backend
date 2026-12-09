@@ -101,7 +101,7 @@ func (c *Client) PresignPut(ctx context.Context, filename, contentType string, s
 		})
 	}
 
-	cleanExt := filepath.Ext(filepath.Base(filename))
+	cleanExt := strings.ToLower(filepath.Ext(filepath.Base(filename)))
 	key := fmt.Sprintf("inquiries/%s/%s%s", time.Now().UTC().Format("2006/01/02"), uuid.NewString(), cleanExt)
 
 	out, err := c.presigner.PresignPutObject(ctx, &s3.PutObjectInput{
@@ -121,11 +121,28 @@ func (c *Client) PresignPut(ctx context.Context, filename, contentType string, s
 	}, nil
 }
 
-// PresignGet generates a short-lived presigned GET URL for authorized staff/admin downloads.
-func (c *Client) PresignGet(ctx context.Context, s3Key string) (string, error) {
-	out, err := c.presigner.PresignGetObject(ctx, &s3.GetObjectInput{
+// ObjectExists verifies that an uploaded object actually exists in S3 before linking it to an inquiry.
+func (c *Client) ObjectExists(ctx context.Context, s3Key string) (bool, error) {
+	_, err := c.s3Client.HeadObject(ctx, &s3.HeadObjectInput{
 		Bucket: aws.String(c.bucket),
 		Key:    aws.String(s3Key),
+	})
+	if err != nil {
+		return false, nil
+	}
+	return true, nil
+}
+
+// PresignGet generates a short-lived presigned GET URL with forced attachment disposition to prevent inline XSS.
+func (c *Client) PresignGet(ctx context.Context, s3Key, filename string) (string, error) {
+	safeName := filepath.Base(strings.TrimSpace(filename))
+	if safeName == "" || safeName == "." || safeName == ".." {
+		safeName = "attachment"
+	}
+	out, err := c.presigner.PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket:                     aws.String(c.bucket),
+		Key:                        aws.String(s3Key),
+		ResponseContentDisposition: aws.String(fmt.Sprintf("attachment; filename=%q", safeName)),
 	}, s3.WithPresignExpires(c.presignTTL))
 	if err != nil {
 		return "", fmt.Errorf("presign get object: %w", err)

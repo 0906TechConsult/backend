@@ -3,6 +3,7 @@ package httptransport
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -153,7 +154,8 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.Logout(r.Context(), req.RefreshToken); err != nil {
+	jti := observability.TokenJTIFromContext(r.Context())
+	if err := h.svc.Logout(r.Context(), req.RefreshToken, jti); err != nil {
 		WriteError(w, r, h.log, err)
 		return
 	}
@@ -315,6 +317,12 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return domain.NewValidationError("malformed JSON payload", map[string]string{
 			"body": err.Error(),
+		})
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return domain.NewValidationError("unexpected trailing data in JSON body", map[string]string{
+			"body": "must contain a single JSON value",
 		})
 	}
 	return nil

@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/0906TechConsult/backend/internal/domain"
+	"github.com/google/uuid"
 )
+
+var validSettingKeyRe = regexp.MustCompile(`^[a-z0-9_-]{2,64}$`)
 
 const publicBootstrapCacheKey = "public_bootstrap_v1"
 
@@ -65,8 +69,8 @@ func (s *AppService) GetPublicBootstrap(ctx context.Context) (*domain.PublicBoot
 
 func (s *AppService) UpsertSiteSetting(ctx context.Context, key string, value json.RawMessage) (*domain.SiteSetting, error) {
 	key = strings.ToLower(strings.TrimSpace(key))
-	if key == "" || len(value) == 0 {
-		return nil, domain.NewValidationError("key and JSON value are required", nil)
+	if !validSettingKeyRe.MatchString(key) || len(value) == 0 || !json.Valid(value) {
+		return nil, domain.NewValidationError("valid setting key (a-z, 0-9, _, -) and JSON value are required", nil)
 	}
 	res, err := s.store.UpsertSiteSetting(ctx, key, value)
 	if err != nil {
@@ -128,6 +132,9 @@ func (s *AppService) CreateProject(ctx context.Context, in ProjectInput) (*domai
 }
 
 func (s *AppService) DeleteProject(ctx context.Context, id string) error {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.NewValidationError("invalid project id", map[string]string{"id": "must be a valid UUID"})
+	}
 	if err := s.store.DeleteProject(ctx, id); err != nil {
 		return err
 	}
@@ -172,6 +179,9 @@ func (s *AppService) CreateTeamMember(ctx context.Context, in TeamMemberInput) (
 }
 
 func (s *AppService) DeleteTeamMember(ctx context.Context, id string) error {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.NewValidationError("invalid team member id", map[string]string{"id": "must be a valid UUID"})
+	}
 	if err := s.store.DeleteTeamMember(ctx, id); err != nil {
 		return err
 	}
@@ -216,6 +226,9 @@ func (s *AppService) CreateFAQ(ctx context.Context, in FAQInput) (*domain.FAQ, e
 }
 
 func (s *AppService) DeleteFAQ(ctx context.Context, id string) error {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.NewValidationError("invalid faq id", map[string]string{"id": "must be a valid UUID"})
+	}
 	if err := s.store.DeleteFAQ(ctx, id); err != nil {
 		return err
 	}

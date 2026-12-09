@@ -189,3 +189,9 @@ func RandomToken(nBytes int) (string, error) {
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
+
+// HashToken returns the hex-encoded SHA-256 digest of a token so raw tokens are never persisted in Redis.
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}

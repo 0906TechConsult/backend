@@ -11,6 +11,7 @@ import (
 	"github.com/0906TechConsult/backend/internal/domain"
 	"github.com/0906TechConsult/backend/internal/infrastructure/mailer"
 	"github.com/0906TechConsult/backend/internal/repository/postgres"
+	"github.com/0906TechConsult/backend/internal/security"
 	"github.com/hibiken/asynq"
 )
 
@@ -113,6 +114,9 @@ func (r *Runner) handleInquirySubmitted(ctx context.Context, t *asynq.Task) erro
 	var inq domain.Inquiry
 	if err := json.Unmarshal(t.Payload(), &inq); err != nil {
 		return fmt.Errorf("unmarshal inquiry payload: %w", err)
+	}
+	if plain, err := security.DecryptAESGCM(r.cfg.Security.EncryptionKey, inq.Message); err == nil {
+		inq.Message = string(plain)
 	}
 
 	ackHTML, err := mailer.RenderInquiryAck(inq)

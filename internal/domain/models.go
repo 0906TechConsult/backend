@@ -210,3 +210,19 @@ type PublicBootstrap struct {
 	Team     []TeamMember               `json:"team"`
 	FAQs     []FAQ                      `json:"faqs"`
 }
+
+// EmailBranding controls the signature banner image, logo, social links, and compliance footer
+// rendered inside the body of outgoing emails.
+type EmailBranding struct {
+	SenderName        string            `json:"sender_name"`
+	SenderTitle       string            `json:"sender_title"`
+	SignatureImageURL string            `json:"signature_image_url"`
+	SignatureS3Key    string            `json:"signature_s3_key,omitempty"`
+	LogoImageURL      string            `json:"logo_image_url"`
+	CompanyName       string            `json:"company_name"`
+	CompanyLegalName  string            `json:"company_legal_name"`
+	ComplianceNote    string            `json:"compliance_note"`
+	PrivacyPolicyURL  string            `json:"privacy_policy_url"`
+	UnsubscribeURL    string            `json:"unsubscribe_url"`
+	SocialLinks       map[string]string `json:"social_links"`
+}

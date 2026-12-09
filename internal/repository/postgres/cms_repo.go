@@ -15,7 +15,8 @@ func (s *Store) SeedDefaultCMSContent(ctx context.Context) error {
 	const seedSettings = `
 		INSERT INTO site_settings (key, value) VALUES
 			('hero', '{"headline":"Enterprise Engineering Built for Scale","subheadline":"0906 Technologies partners with founders, institutional investors, and global enterprises to architect resilient Go platforms, AI data pipelines, and cloud infrastructure.","cta_primary":"Start a Conversation","cta_secondary":"Explore Capabilities"}'::jsonb),
-			('company', '{"name":"0906 Technologies","email":"founders@0906tech.com","tagline":"Enterprise Engineering & Advisory","locations":["San Francisco","London","Lagos"]}'::jsonb)
+			('company', '{"name":"0906 Technologies","email":"founders@0906tech.com","tagline":"Enterprise Engineering & Advisory","locations":["San Francisco","London","Lagos"]}'::jsonb),
+			('email_branding', '{"sender_name":"0906 Partner Desk","sender_title":"Enterprise Engineering & Advisory","signature_image_url":"","signature_s3_key":"","logo_image_url":"","company_name":"0906 Technologies","company_legal_name":"0906 Technologies Limited","compliance_note":"This official communication was transmitted via 0906 Technologies Enterprise Systems. NDPR & GDPR compliant data processing.","privacy_policy_url":"https://0906tech.com/privacy","unsubscribe_url":"https://0906tech.com/unsubscribe","social_links":{"linkedin":"https://linkedin.com","x":"https://x.com"}}'::jsonb)
 		ON CONFLICT (key) DO NOTHING`
 	if _, err := s.pool.Exec(ctx, seedSettings); err != nil {
 		return fmt.Errorf("seed site_settings: %w", err)
@@ -80,6 +81,28 @@ func (s *Store) GetSiteSettings(ctx context.Context) (map[string]json.RawMessage
 		out[k] = v
 	}
 	return out, rows.Err()
+}
+
+// GetEmailBranding loads the email_branding configuration from site_settings.
+func (s *Store) GetEmailBranding(ctx context.Context) (*domain.EmailBranding, error) {
+	const q = `SELECT value FROM site_settings WHERE key = 'email_branding'`
+	var raw json.RawMessage
+	err := s.pool.QueryRow(ctx, q).Scan(&raw)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return &domain.EmailBranding{
+				CompanyName:      "0906 Technologies",
+				CompanyLegalName: "0906 Technologies Limited",
+				ComplianceNote:   "This official communication was transmitted via 0906 Technologies Enterprise Systems. NDPR & GDPR compliant data processing.",
+			}, nil
+		}
+		return nil, fmt.Errorf("get email_branding: %w", err)
+	}
+	var b domain.EmailBranding
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return nil, fmt.Errorf("unmarshal email_branding: %w", err)
+	}
+	return &b, nil
 }
 
 func (s *Store) UpsertSiteSetting(ctx context.Context, key string, value json.RawMessage) (*domain.SiteSetting, error) {

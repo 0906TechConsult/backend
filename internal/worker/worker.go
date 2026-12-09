@@ -147,7 +147,12 @@ func (r *Runner) handleInquirySubmitted(ctx context.Context, t *asynq.Task) erro
 		inq.Message = string(plain)
 	}
 
-	ackHTML, err := mailer.RenderInquiryAck(inq)
+	branding, err := r.store.GetEmailBranding(ctx)
+	if err != nil {
+		r.log.Warn("failed to load email branding, using defaults", slog.String("error", err.Error()))
+	}
+
+	ackHTML, err := mailer.RenderInquiryAckWithBranding(inq, branding)
 	if err != nil {
 		return fmt.Errorf("render ack email: %w", err)
 	}

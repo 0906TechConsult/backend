@@ -19,12 +19,63 @@ paths:
       responses:
         "200":
           description: Dependencies healthy
+  /api/v1/public/bootstrap:
+    get:
+      summary: Unified Redis-cached public site bootstrap (settings, services, projects, team, FAQs)
+      responses:
+        "200":
+          description: Aggregated public site content
   /api/v1/services:
     get:
       summary: List published company services
       responses:
         "200":
           description: List of services
+  /api/v1/projects:
+    get:
+      summary: List published case studies / projects
+      responses:
+        "200":
+          description: List of projects
+  /api/v1/projects/{slug}:
+    get:
+      summary: Get a published case study by slug
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Project detail
+  /api/v1/team:
+    get:
+      summary: List published leadership and team members
+      responses:
+        "200":
+          description: Team members
+  /api/v1/faqs:
+    get:
+      summary: List published FAQs
+      responses:
+        "200":
+          description: FAQs
+  /api/v1/subscribers:
+    post:
+      summary: Subscribe to investor & company updates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+                subscriber_type: { type: string, enum: [investor, founder, enterprise, general] }
+      responses:
+        "201":
+          description: Subscribed
   /api/v1/inquiries:
     post:
       summary: Submit an investor, founder, or enterprise client inquiry

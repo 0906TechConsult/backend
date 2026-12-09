@@ -197,9 +197,7 @@ func (s *AppService) CreateService(ctx context.Context, in ServiceInput) (*domai
 	if err := s.store.CreateService(ctx, svc); err != nil {
 		return nil, err
 	}
-	if s.redis != nil {
-		_ = s.redis.DeleteCache(ctx, servicesCacheKey)
-	}
+	s.invalidatePublicCaches(ctx)
 	return svc, nil
 }
 
@@ -223,9 +221,7 @@ func (s *AppService) UpdateService(ctx context.Context, id string, in ServiceInp
 	if err := s.store.UpdateService(ctx, svc); err != nil {
 		return nil, err
 	}
-	if s.redis != nil {
-		_ = s.redis.DeleteCache(ctx, servicesCacheKey)
-	}
+	s.invalidatePublicCaches(ctx)
 	return svc, nil
 }
 
@@ -234,9 +230,7 @@ func (s *AppService) DeleteService(ctx context.Context, id string) error {
 	if err := s.store.DeleteService(ctx, id); err != nil {
 		return err
 	}
-	if s.redis != nil {
-		_ = s.redis.DeleteCache(ctx, servicesCacheKey)
-	}
+	s.invalidatePublicCaches(ctx)
 	return nil
 }
 

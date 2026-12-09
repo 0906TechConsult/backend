@@ -144,3 +144,69 @@ type AuditLog struct {
 	Changes      json.RawMessage `json:"changes,omitempty"`
 	CreatedAt    time.Time       `json:"created_at"`
 }
+
+type SiteSetting struct {
+	Key       string          `json:"key"`
+	Value     json.RawMessage `json:"value"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
+type Project struct {
+	ID          string          `json:"id"`
+	Slug        string          `json:"slug"`
+	Title       string          `json:"title"`
+	ClientName  string          `json:"client_name,omitempty"`
+	Industry    string          `json:"industry,omitempty"`
+	Summary     string          `json:"summary"`
+	Challenge   string          `json:"challenge,omitempty"`
+	Solution    string          `json:"solution,omitempty"`
+	Outcomes    json.RawMessage `json:"outcomes"`
+	CoverS3Key  string          `json:"cover_s3_key,omitempty"`
+	IsFeatured  bool            `json:"is_featured"`
+	IsPublished bool            `json:"is_published"`
+	SortOrder   int             `json:"sort_order"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+}
+
+type TeamMember struct {
+	ID          string    `json:"id"`
+	FullName    string    `json:"full_name"`
+	RoleTitle   string    `json:"role_title"`
+	Bio         string    `json:"bio,omitempty"`
+	AvatarS3Key string    `json:"avatar_s3_key,omitempty"`
+	LinkedInURL string    `json:"linkedin_url,omitempty"`
+	IsPublished bool      `json:"is_published"`
+	SortOrder   int       `json:"sort_order"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type FAQ struct {
+	ID          string    `json:"id"`
+	Category    string    `json:"category"`
+	Question    string    `json:"question"`
+	Answer      string    `json:"answer"`
+	IsPublished bool      `json:"is_published"`
+	SortOrder   int       `json:"sort_order"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type Subscriber struct {
+	ID             string    `json:"id"`
+	Email          string    `json:"email"`
+	SubscriberType string    `json:"subscriber_type"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// PublicBootstrap aggregates all public site content into a single Redis-cached response.
+type PublicBootstrap struct {
+	Settings map[string]json.RawMessage `json:"settings"`
+	Services []Service                  `json:"services"`
+	Projects []Project                  `json:"projects"`
+	Team     []TeamMember               `json:"team"`
+	FAQs     []FAQ                      `json:"faqs"`
+}

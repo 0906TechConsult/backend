@@ -25,12 +25,19 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 	r.Get("/readyz", h.Readyz)
 
 	r.Route("/api/v1", func(v1 chi.Router) {
-		// Public catalog
+		// Public catalog & backend-driven CMS content
+		v1.Get("/public/bootstrap", h.PublicBootstrap)
 		v1.Get("/services", h.ListServices)
+		v1.Get("/projects", h.ListProjects)
+		v1.Get("/projects/{slug}", h.GetProjectBySlug)
+		v1.Get("/team", h.ListTeam)
+		v1.Get("/faqs", h.ListFAQs)
 
-		// Public investor / founder / enterprise outreach (rate limited)
+		// Public investor / founder / enterprise outreach & subscriptions (rate limited)
 		v1.With(RateLimitMiddleware(rdb, log, "inquiry", cfg.Rate.InquiryRPM)).
 			Post("/inquiries", h.SubmitInquiry)
+		v1.With(RateLimitMiddleware(rdb, log, "subscribe", cfg.Rate.InquiryRPM)).
+			Post("/subscribers", h.Subscribe)
 
 		// Presigned S3 upload (rate limited)
 		v1.With(RateLimitMiddleware(rdb, log, "upload", cfg.Rate.InquiryRPM)).
@@ -64,6 +71,14 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				strict.Delete("/services/{id}", h.AdminDeleteService)
 				strict.Get("/users", h.AdminListUsers)
 				strict.Post("/users", h.AdminCreateUser)
+				strict.Put("/site-settings/{key}", h.AdminUpsertSiteSetting)
+				strict.Post("/projects", h.AdminCreateProject)
+				strict.Delete("/projects/{id}", h.AdminDeleteProject)
+				strict.Post("/team", h.AdminCreateTeamMember)
+				strict.Delete("/team/{id}", h.AdminDeleteTeamMember)
+				strict.Post("/faqs", h.AdminCreateFAQ)
+				strict.Delete("/faqs/{id}", h.AdminDeleteFAQ)
+				strict.Get("/subscribers", h.AdminListSubscribers)
 			})
 		})
 	})

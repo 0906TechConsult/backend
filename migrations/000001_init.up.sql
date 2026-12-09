@@ -118,3 +118,91 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_resource ON audit_logs (resource_type, resource_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created_at DESC);
+
+-- 7. Site Settings (Hero, Company Info, SEO, Social Links)
+CREATE TABLE IF NOT EXISTS site_settings (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TRIGGER trg_site_settings_updated_at
+    BEFORE UPDATE ON site_settings
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 8. Case Studies / Projects Portfolio
+CREATE TABLE IF NOT EXISTS projects (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    client_name TEXT NOT NULL DEFAULT '',
+    industry TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL,
+    challenge TEXT NOT NULL DEFAULT '',
+    solution TEXT NOT NULL DEFAULT '',
+    outcomes JSONB NOT NULL DEFAULT '[]'::jsonb,
+    cover_s3_key TEXT NOT NULL DEFAULT '',
+    is_featured BOOLEAN NOT NULL DEFAULT FALSE,
+    is_published BOOLEAN NOT NULL DEFAULT TRUE,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_projects_published_order ON projects (is_published, is_featured DESC, sort_order ASC);
+
+CREATE TRIGGER trg_projects_updated_at
+    BEFORE UPDATE ON projects
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 9. Leadership & Team Members
+CREATE TABLE IF NOT EXISTS team_members (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    full_name TEXT NOT NULL,
+    role_title TEXT NOT NULL,
+    bio TEXT NOT NULL DEFAULT '',
+    avatar_s3_key TEXT NOT NULL DEFAULT '',
+    linkedin_url TEXT NOT NULL DEFAULT '',
+    is_published BOOLEAN NOT NULL DEFAULT TRUE,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_team_published_order ON team_members (is_published, sort_order ASC);
+
+CREATE TRIGGER trg_team_members_updated_at
+    BEFORE UPDATE ON team_members
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 10. Frequently Asked Questions
+CREATE TABLE IF NOT EXISTS faqs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    category TEXT NOT NULL DEFAULT 'general',
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    is_published BOOLEAN NOT NULL DEFAULT TRUE,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_faqs_published_order ON faqs (is_published, sort_order ASC);
+
+CREATE TRIGGER trg_faqs_updated_at
+    BEFORE UPDATE ON faqs
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 11. Investor & Newsletter Subscribers
+CREATE TABLE IF NOT EXISTS subscribers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL UNIQUE,
+    subscriber_type TEXT NOT NULL DEFAULT 'general' CHECK (subscriber_type IN ('investor', 'founder', 'enterprise', 'general')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'unsubscribed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TRIGGER trg_subscribers_updated_at
+    BEFORE UPDATE ON subscribers
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();

@@ -10,6 +10,7 @@ import (
 	"github.com/0906TechConsult/backend/internal/config"
 	"github.com/0906TechConsult/backend/internal/domain"
 	"github.com/0906TechConsult/backend/internal/infrastructure/mailer"
+	"github.com/0906TechConsult/backend/internal/infrastructure/s3"
 	"github.com/0906TechConsult/backend/internal/repository/postgres"
 	"github.com/0906TechConsult/backend/internal/security"
 	"github.com/hibiken/asynq"
@@ -22,12 +23,13 @@ type Runner struct {
 	cfg    *config.Config
 	store  *postgres.Store
 	mailer mailer.Mailer
+	s3     *s3.Client
 	client *asynq.Client
 	server *asynq.Server
 	log    *slog.Logger
 }
 
-func NewRunner(cfg *config.Config, store *postgres.Store, m mailer.Mailer, log *slog.Logger) *Runner {
+func NewRunner(cfg *config.Config, store *postgres.Store, m mailer.Mailer, s3Client *s3.Client, log *slog.Logger) *Runner {
 	redisOpt := asynq.RedisClientOpt{
 		Addr:     cfg.Redis.Addr,
 		Password: cfg.Redis.Password,
@@ -48,13 +50,14 @@ func NewRunner(cfg *config.Config, store *postgres.Store, m mailer.Mailer, log *
 		cfg:    cfg,
 		store:  store,
 		mailer: m,
+		s3:     s3Client,
 		client: client,
 		server: server,
 		log:    log,
 	}
 }
 
-// Start runs the Asynq server and the Outbox Relay loop until ctx is canceled.
+// Start runs the Asynq server, Outbox Relay, and S3 stale-attachment cleanup until ctx is canceled.
 func (r *Runner) Start(ctx context.Context) error {
 	mux := asynq.NewServeMux()
 	mux.HandleFunc(TaskSendInquiryEmails, r.handleInquirySubmitted)
@@ -66,8 +69,11 @@ func (r *Runner) Start(ctx context.Context) error {
 		}
 	}()
 
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
+	outboxTicker := time.NewTicker(2 * time.Second)
+	defer outboxTicker.Stop()
+
+	cleanupTicker := time.NewTicker(15 * time.Minute)
+	defer cleanupTicker.Stop()
 
 	r.log.Info("worker started")
 	for {
@@ -79,9 +85,31 @@ func (r *Runner) Start(ctx context.Context) error {
 			return nil
 		case err := <-errCh:
 			return fmt.Errorf("asynq server error: %w", err)
-		case <-ticker.C:
+		case <-outboxTicker.C:
 			r.relayOutbox(ctx)
+		case <-cleanupTicker.C:
+			r.cleanupStaleAttachments(ctx)
 		}
+	}
+}
+
+func (r *Runner) cleanupStaleAttachments(ctx context.Context) {
+	if r.s3 == nil {
+		return
+	}
+	items, err := r.store.ListStalePendingAttachments(ctx, 50)
+	if err != nil {
+		r.log.Warn("failed to list stale attachments", slog.String("error", err.Error()))
+		return
+	}
+	for _, att := range items {
+		_ = r.s3.DeleteObject(ctx, att.S3Key)
+		if err := r.store.MarkAttachmentDeleted(ctx, att.ID); err != nil {
+			r.log.Warn("failed to mark stale attachment deleted", slog.String("attachment_id", att.ID), slog.String("error", err.Error()))
+		}
+	}
+	if len(items) > 0 {
+		r.log.Info("cleaned up stale pending attachments", slog.Int("count", len(items)))
 	}
 }
 

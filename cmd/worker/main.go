@@ -9,6 +9,7 @@ import (
 
 	"github.com/0906TechConsult/backend/internal/config"
 	"github.com/0906TechConsult/backend/internal/infrastructure/mailer"
+	"github.com/0906TechConsult/backend/internal/infrastructure/s3"
 	"github.com/0906TechConsult/backend/internal/observability"
 	"github.com/0906TechConsult/backend/internal/repository/postgres"
 	"github.com/0906TechConsult/backend/internal/worker"
@@ -38,9 +39,14 @@ func run() error {
 	}
 	defer pool.Close()
 
+	s3Client, err := s3.NewClient(ctx, cfg.S3)
+	if err != nil {
+		return err
+	}
+
 	store := postgres.NewStore(pool)
 	m := mailer.NewSMTPMailer(cfg.Email)
-	runner := worker.NewRunner(cfg, store, m, log)
+	runner := worker.NewRunner(cfg, store, m, s3Client, log)
 
 	return runner.Start(ctx)
 }

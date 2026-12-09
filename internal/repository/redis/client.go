@@ -36,7 +36,7 @@ type Client struct {
 	rdb *redis.Client
 }
 
-// NewClient initializes and pings the Redis connection.
+// NewClient initializes and pings the Redis connection with brief startup retries.
 func NewClient(ctx context.Context, cfg config.RedisConfig) (*Client, error) {
 	opts := &redis.Options{
 		Addr:         cfg.Addr,
@@ -50,16 +50,25 @@ func NewClient(ctx context.Context, cfg config.RedisConfig) (*Client, error) {
 		opts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
 
-	rdb := redis.NewClient(opts)
-	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	if err := rdb.Ping(pingCtx).Err(); err != nil {
+	var lastErr error
+	for attempt := 0; attempt < 10; attempt++ {
+		rdb := redis.NewClient(opts)
+		pingCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		err := rdb.Ping(pingCtx).Err()
+		cancel()
+		if err == nil {
+			return &Client{rdb: rdb}, nil
+		}
 		_ = rdb.Close()
-		return nil, fmt.Errorf("ping redis: %w", err)
+		lastErr = err
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
 	}
 
-	return &Client{rdb: rdb}, nil
+	return nil, fmt.Errorf("ping redis after retries: %w", lastErr)
 }
 
 func (c *Client) Close() error {

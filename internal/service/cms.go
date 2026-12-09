@@ -253,3 +253,133 @@ func (s *AppService) Subscribe(ctx context.Context, email, subType string) (*dom
 func (s *AppService) ListSubscribers(ctx context.Context, limit, offset int) ([]domain.Subscriber, error) {
 	return s.store.ListSubscribers(ctx, limit, offset)
 }
+
+func (s *AppService) AssignInquiry(ctx context.Context, inquiryID, assigneeID, actorID, ip, ua string) (*domain.Inquiry, error) {
+	if _, err := uuid.Parse(inquiryID); err != nil {
+		return nil, domain.NewValidationError("invalid inquiry id", map[string]string{"id": "must be a valid UUID"})
+	}
+	if assigneeID != "" {
+		if _, err := uuid.Parse(assigneeID); err != nil {
+			return nil, domain.NewValidationError("invalid assignee_id", map[string]string{"assigned_to": "must be a valid UUID"})
+		}
+	}
+	inq, err := s.store.AssignInquiry(ctx, inquiryID, assigneeID, actorID, ip, ua)
+	if err != nil {
+		return nil, err
+	}
+	inq.Message = s.decryptMessage(inq.Message)
+	return inq, nil
+}
+
+func (s *AppService) UpdateUserStatusAndRole(ctx context.Context, userID string, role domain.Role, isActive bool) (*domain.User, error) {
+	if _, err := uuid.Parse(userID); err != nil {
+		return nil, domain.NewValidationError("invalid user id", map[string]string{"id": "must be a valid UUID"})
+	}
+	if role != domain.RoleAdmin && role != domain.RoleStaff && role != domain.RolePartner {
+		return nil, domain.NewValidationError("role must be admin, staff, or partner", nil)
+	}
+	return s.store.UpdateUserStatusAndRole(ctx, userID, role, isActive)
+}
+
+func (s *AppService) ListAllProjects(ctx context.Context) ([]domain.Project, error) {
+	return s.store.ListAllProjects(ctx)
+}
+
+func (s *AppService) UpdateProject(ctx context.Context, id string, in ProjectInput) (*domain.Project, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, domain.NewValidationError("invalid project id", map[string]string{"id": "must be a valid UUID"})
+	}
+	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
+	in.Title = strings.TrimSpace(in.Title)
+	in.Summary = strings.TrimSpace(in.Summary)
+	if in.Slug == "" || in.Title == "" || in.Summary == "" {
+		return nil, domain.NewValidationError("slug, title, and summary are required", nil)
+	}
+	p := &domain.Project{
+		ID:          id,
+		Slug:        in.Slug,
+		Title:       in.Title,
+		ClientName:  strings.TrimSpace(in.ClientName),
+		Industry:    strings.TrimSpace(in.Industry),
+		Summary:     in.Summary,
+		Challenge:   strings.TrimSpace(in.Challenge),
+		Solution:    strings.TrimSpace(in.Solution),
+		Outcomes:    in.Outcomes,
+		CoverS3Key:  strings.TrimSpace(in.CoverS3Key),
+		IsFeatured:  in.IsFeatured,
+		IsPublished: in.IsPublished,
+		SortOrder:   in.SortOrder,
+	}
+	if err := s.store.UpdateProject(ctx, p); err != nil {
+		return nil, err
+	}
+	s.invalidatePublicCaches(ctx)
+	return p, nil
+}
+
+func (s *AppService) ListAllTeam(ctx context.Context) ([]domain.TeamMember, error) {
+	return s.store.ListAllTeam(ctx)
+}
+
+func (s *AppService) UpdateTeamMember(ctx context.Context, id string, in TeamMemberInput) (*domain.TeamMember, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, domain.NewValidationError("invalid team member id", map[string]string{"id": "must be a valid UUID"})
+	}
+	in.FullName = strings.TrimSpace(in.FullName)
+	in.RoleTitle = strings.TrimSpace(in.RoleTitle)
+	if in.FullName == "" || in.RoleTitle == "" {
+		return nil, domain.NewValidationError("full_name and role_title are required", nil)
+	}
+	m := &domain.TeamMember{
+		ID:          id,
+		FullName:    in.FullName,
+		RoleTitle:   in.RoleTitle,
+		Bio:         strings.TrimSpace(in.Bio),
+		AvatarS3Key: strings.TrimSpace(in.AvatarS3Key),
+		LinkedInURL: strings.TrimSpace(in.LinkedInURL),
+		IsPublished: in.IsPublished,
+		SortOrder:   in.SortOrder,
+	}
+	if err := s.store.UpdateTeamMember(ctx, m); err != nil {
+		return nil, err
+	}
+	s.invalidatePublicCaches(ctx)
+	return m, nil
+}
+
+func (s *AppService) ListAllFAQs(ctx context.Context) ([]domain.FAQ, error) {
+	return s.store.ListAllFAQs(ctx)
+}
+
+func (s *AppService) UpdateFAQ(ctx context.Context, id string, in FAQInput) (*domain.FAQ, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, domain.NewValidationError("invalid faq id", map[string]string{"id": "must be a valid UUID"})
+	}
+	in.Question = strings.TrimSpace(in.Question)
+	in.Answer = strings.TrimSpace(in.Answer)
+	if in.Question == "" || in.Answer == "" {
+		return nil, domain.NewValidationError("question and answer are required", nil)
+	}
+	cat := strings.ToLower(strings.TrimSpace(in.Category))
+	if cat == "" {
+		cat = "general"
+	}
+	f := &domain.FAQ{
+		ID:          id,
+		Category:    cat,
+		Question:    in.Question,
+		Answer:      in.Answer,
+		IsPublished: in.IsPublished,
+		SortOrder:   in.SortOrder,
+	}
+	if err := s.store.UpdateFAQ(ctx, f); err != nil {
+		return nil, err
+	}
+	s.invalidatePublicCaches(ctx)
+	return f, nil
+}
+
+// RoleFromString converts a raw role string into domain.Role.
+func RoleFromString(s string) domain.Role {
+	return domain.Role(strings.ToLower(strings.TrimSpace(s)))
+}

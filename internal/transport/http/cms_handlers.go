@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/0906TechConsult/backend/internal/observability"
 	"github.com/0906TechConsult/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
@@ -168,4 +169,115 @@ func (h *Handler) AdminListSubscribers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"subscribers": items})
+}
+
+type assignInquiryRequest struct {
+	AssignedTo string `json:"assigned_to"`
+}
+
+func (h *Handler) AdminAssignInquiry(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req assignInquiryRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	inq, err := h.svc.AssignInquiry(r.Context(), id, req.AssignedTo, observability.ActorIDFromContext(r.Context()), clientIP(r), r.UserAgent())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, inq)
+}
+
+type updateUserRequest struct {
+	Role     string `json:"role"`
+	IsActive bool   `json:"is_active"`
+}
+
+func (h *Handler) AdminUpdateUser(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req updateUserRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	u, err := h.svc.UpdateUserStatusAndRole(r.Context(), id, service.RoleFromString(req.Role), req.IsActive)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, u)
+}
+
+func (h *Handler) AdminListProjects(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListAllProjects(r.Context())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"projects": items})
+}
+
+func (h *Handler) AdminUpdateProject(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var in service.ProjectInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	res, err := h.svc.UpdateProject(r.Context(), id, in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) AdminListTeam(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListAllTeam(r.Context())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"team": items})
+}
+
+func (h *Handler) AdminUpdateTeamMember(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var in service.TeamMemberInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	res, err := h.svc.UpdateTeamMember(r.Context(), id, in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) AdminListFAQs(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListAllFAQs(r.Context())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"faqs": items})
+}
+
+func (h *Handler) AdminUpdateFAQ(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var in service.FAQInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	res, err := h.svc.UpdateFAQ(r.Context(), id, in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, res)
 }

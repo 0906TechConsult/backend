@@ -224,3 +224,259 @@ func (s *Store) ListAuditLogs(ctx context.Context, limit, offset int) ([]domain.
 	}
 	return out, rows.Err()
 }
+
+// AssignInquiry assigns an inquiry to a staff/admin/partner user and records an audit log.
+func (s *Store) AssignInquiry(ctx context.Context, inquiryID, assigneeID, actorID, ip, ua string) (*domain.Inquiry, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var assigneePtr *string
+	if assigneeID != "" {
+		assigneePtr = &assigneeID
+	}
+
+	const q = `
+		UPDATE inquiries
+		SET assigned_to = $2
+		WHERE id = $1
+		RETURNING id, inquiry_type, full_name, email, company, role_title, budget_tier, message, status, assigned_to, COALESCE(idempotency_key, ''), metadata, created_at, updated_at`
+
+	var inq domain.Inquiry
+	var iType, iStatus string
+	err = tx.QueryRow(ctx, q, inquiryID, assigneePtr).Scan(
+		&inq.ID, &iType, &inq.FullName, &inq.Email, &inq.Company,
+		&inq.RoleTitle, &inq.BudgetTier, &inq.Message, &iStatus,
+		&inq.AssignedTo, &inq.IdempotencyKey, &inq.Metadata, &inq.CreatedAt, &inq.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.NewNotFoundError("inquiry not found")
+		}
+		return nil, fmt.Errorf("assign inquiry: %w", err)
+	}
+	inq.InquiryType = domain.InquiryType(iType)
+	inq.Status = domain.InquiryStatus(iStatus)
+
+	var actorPtr *string
+	if actorID != "" {
+		actorPtr = &actorID
+	}
+	changes, _ := json.Marshal(map[string]string{"assigned_to": assigneeID})
+	const insertAudit = `
+		INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, ip_address, user_agent, changes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`
+	if _, err := tx.Exec(ctx, insertAudit, actorPtr, "inquiry.assigned", "inquiry", inq.ID, ip, ua, changes); err != nil {
+		return nil, fmt.Errorf("insert audit log: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit assign inquiry: %w", err)
+	}
+	return &inq, nil
+}
+
+// UpdateUserStatusAndRole updates a user's role and active status.
+func (s *Store) UpdateUserStatusAndRole(ctx context.Context, userID string, role domain.Role, isActive bool) (*domain.User, error) {
+	const q = `
+		UPDATE users
+		SET role = $2, is_active = $3
+		WHERE id = $1
+		RETURNING id, email, full_name, role, is_active, created_at, updated_at`
+	var u domain.User
+	var r string
+	err := s.pool.QueryRow(ctx, q, userID, string(role), isActive).Scan(
+		&u.ID, &u.Email, &u.FullName, &r, &u.IsActive, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.NewNotFoundError("user not found")
+		}
+		return nil, fmt.Errorf("update user: %w", err)
+	}
+	u.Role = domain.Role(r)
+	return &u, nil
+}
+
+// ListAllProjects returns all projects (published and drafts) for admin management.
+func (s *Store) ListAllProjects(ctx context.Context) ([]domain.Project, error) {
+	const q = `
+		SELECT id, slug, title, client_name, industry, summary, challenge, solution, outcomes, cover_s3_key, is_featured, is_published, sort_order, created_at, updated_at
+		FROM projects
+		ORDER BY sort_order ASC, created_at DESC`
+	rows, err := s.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list all projects: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.Project, 0)
+	for rows.Next() {
+		var p domain.Project
+		if err := rows.Scan(
+			&p.ID, &p.Slug, &p.Title, &p.ClientName, &p.Industry, &p.Summary,
+			&p.Challenge, &p.Solution, &p.Outcomes, &p.CoverS3Key,
+			&p.IsFeatured, &p.IsPublished, &p.SortOrder, &p.CreatedAt, &p.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan project: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// UpdateProject updates an existing project by ID.
+func (s *Store) UpdateProject(ctx context.Context, p *domain.Project) error {
+	outcomes := p.Outcomes
+	if len(outcomes) == 0 {
+		outcomes = json.RawMessage(`[]`)
+	}
+	const q = `
+		UPDATE projects
+		SET slug = $2, title = $3, client_name = $4, industry = $5, summary = $6,
+		    challenge = $7, solution = $8, outcomes = $9, cover_s3_key = $10,
+		    is_featured = $11, is_published = $12, sort_order = $13
+		WHERE id = $1
+		RETURNING created_at, updated_at`
+	err := s.pool.QueryRow(ctx, q,
+		p.ID, p.Slug, p.Title, p.ClientName, p.Industry, p.Summary,
+		p.Challenge, p.Solution, outcomes, p.CoverS3Key,
+		p.IsFeatured, p.IsPublished, p.SortOrder,
+	).Scan(&p.CreatedAt, &p.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.NewNotFoundError("project not found")
+		}
+		if isUniqueViolation(err) {
+			return domain.NewConflictError("project slug already exists")
+		}
+		return fmt.Errorf("update project: %w", err)
+	}
+	return nil
+}
+
+// ListAllTeam returns all team members (published and hidden) for admin management.
+func (s *Store) ListAllTeam(ctx context.Context) ([]domain.TeamMember, error) {
+	const q = `
+		SELECT id, full_name, role_title, bio, avatar_s3_key, linkedin_url, is_published, sort_order, created_at, updated_at
+		FROM team_members
+		ORDER BY sort_order ASC, created_at ASC`
+	rows, err := s.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list all team: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.TeamMember, 0)
+	for rows.Next() {
+		var m domain.TeamMember
+		if err := rows.Scan(
+			&m.ID, &m.FullName, &m.RoleTitle, &m.Bio, &m.AvatarS3Key,
+			&m.LinkedInURL, &m.IsPublished, &m.SortOrder, &m.CreatedAt, &m.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan team member: %w", err)
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// UpdateTeamMember updates an existing team member by ID.
+func (s *Store) UpdateTeamMember(ctx context.Context, m *domain.TeamMember) error {
+	const q = `
+		UPDATE team_members
+		SET full_name = $2, role_title = $3, bio = $4, avatar_s3_key = $5,
+		    linkedin_url = $6, is_published = $7, sort_order = $8
+		WHERE id = $1
+		RETURNING created_at, updated_at`
+	err := s.pool.QueryRow(ctx, q,
+		m.ID, m.FullName, m.RoleTitle, m.Bio, m.AvatarS3Key,
+		m.LinkedInURL, m.IsPublished, m.SortOrder,
+	).Scan(&m.CreatedAt, &m.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.NewNotFoundError("team member not found")
+		}
+		return fmt.Errorf("update team member: %w", err)
+	}
+	return nil
+}
+
+// ListAllFAQs returns all FAQs (published and hidden) for admin management.
+func (s *Store) ListAllFAQs(ctx context.Context) ([]domain.FAQ, error) {
+	const q = `
+		SELECT id, category, question, answer, is_published, sort_order, created_at, updated_at
+		FROM faqs
+		ORDER BY sort_order ASC, created_at ASC`
+	rows, err := s.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list all faqs: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.FAQ, 0)
+	for rows.Next() {
+		var f domain.FAQ
+		if err := rows.Scan(&f.ID, &f.Category, &f.Question, &f.Answer, &f.IsPublished, &f.SortOrder, &f.CreatedAt, &f.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scan faq: %w", err)
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// UpdateFAQ updates an existing FAQ by ID.
+func (s *Store) UpdateFAQ(ctx context.Context, f *domain.FAQ) error {
+	const q = `
+		UPDATE faqs
+		SET category = $2, question = $3, answer = $4, is_published = $5, sort_order = $6
+		WHERE id = $1
+		RETURNING created_at, updated_at`
+	err := s.pool.QueryRow(ctx, q, f.ID, f.Category, f.Question, f.Answer, f.IsPublished, f.SortOrder).
+		Scan(&f.CreatedAt, &f.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.NewNotFoundError("faq not found")
+		}
+		return fmt.Errorf("update faq: %w", err)
+	}
+	return nil
+}
+
+// ListStalePendingAttachments returns pending attachments older than 24 hours for S3 cleanup.
+func (s *Store) ListStalePendingAttachments(ctx context.Context, limit int) ([]domain.Attachment, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	const q = `
+		SELECT id, inquiry_id, s3_key, filename, content_type, size_bytes, status, created_at
+		FROM attachments
+		WHERE status = 'pending' AND created_at < NOW() - INTERVAL '24 hours'
+		ORDER BY created_at ASC
+		LIMIT $1`
+	rows, err := s.pool.Query(ctx, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]domain.Attachment, 0)
+	for rows.Next() {
+		var a domain.Attachment
+		var status string
+		if err := rows.Scan(&a.ID, &a.InquiryID, &a.S3Key, &a.Filename, &a.ContentType, &a.SizeBytes, &status, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		a.Status = domain.AttachmentStatus(status)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// MarkAttachmentDeleted marks an attachment record as deleted after S3 removal.
+func (s *Store) MarkAttachmentDeleted(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE attachments SET status = 'deleted' WHERE id = $1`, id)
+	return err
+}

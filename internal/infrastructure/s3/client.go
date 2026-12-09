@@ -133,6 +133,15 @@ func (c *Client) ObjectExists(ctx context.Context, s3Key string) (bool, error) {
 	return true, nil
 }
 
+// DeleteObject removes an object from S3 (used by background cleanup for stale pending uploads).
+func (c *Client) DeleteObject(ctx context.Context, s3Key string) error {
+	_, err := c.s3Client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(c.bucket),
+		Key:    aws.String(s3Key),
+	})
+	return err
+}
+
 // PresignGet generates a short-lived presigned GET URL with forced attachment disposition to prevent inline XSS.
 func (c *Client) PresignGet(ctx context.Context, s3Key, filename string) (string, error) {
 	safeName := filepath.Base(strings.TrimSpace(filename))

@@ -72,6 +72,20 @@ func NewClient(ctx context.Context, cfg config.S3Config) (*Client, error) {
 	}, nil
 }
 
+// EnsureBucket verifies the configured S3 bucket exists and creates it if missing (useful for MinIO/local dev).
+func (c *Client) EnsureBucket(ctx context.Context) error {
+	_, err := c.s3Client.HeadBucket(ctx, &s3.HeadBucketInput{
+		Bucket: aws.String(c.bucket),
+	})
+	if err == nil {
+		return nil
+	}
+	_, createErr := c.s3Client.CreateBucket(ctx, &s3.CreateBucketInput{
+		Bucket: aws.String(c.bucket),
+	})
+	return createErr
+}
+
 // PresignPut generates a short-lived presigned PUT URL after validating filename, MIME type, and size.
 func (c *Client) PresignPut(ctx context.Context, filename, contentType string, sizeBytes int64) (*PresignResult, error) {
 	if sizeBytes <= 0 || sizeBytes > MaxUploadBytes {

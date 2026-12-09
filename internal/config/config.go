@@ -11,15 +11,24 @@ import (
 
 // Config holds all runtime configuration for the API and worker processes.
 type Config struct {
-	App      AppConfig
-	HTTP     HTTPConfig
-	Log      LogConfig
-	DB       DBConfig
-	Redis    RedisConfig
-	Security SecurityConfig
-	S3       S3Config
-	Email    EmailConfig
-	Rate     RateLimitConfig
+	App       AppConfig
+	HTTP      HTTPConfig
+	Log       LogConfig
+	DB        DBConfig
+	Redis     RedisConfig
+	Security  SecurityConfig
+	S3        S3Config
+	Email     EmailConfig
+	Rate      RateLimitConfig
+	Bootstrap BootstrapConfig
+}
+
+type BootstrapConfig struct {
+	AutoMigrate   bool
+	SeedServices  bool
+	AdminEmail    string
+	AdminPassword string
+	AdminName     string
 }
 
 type AppConfig struct {
@@ -157,6 +166,13 @@ func Load() (*Config, error) {
 		Rate: RateLimitConfig{
 			InquiryRPM: getInt("RATE_LIMIT_INQUIRY_RPM", 10),
 			AuthRPM:    getInt("RATE_LIMIT_AUTH_RPM", 15),
+		},
+		Bootstrap: BootstrapConfig{
+			AutoMigrate:   getBool("AUTO_MIGRATE", true),
+			SeedServices:  getBool("SEED_SERVICES", true),
+			AdminEmail:    getEnv("BOOTSTRAP_ADMIN_EMAIL", ""),
+			AdminPassword: getEnv("BOOTSTRAP_ADMIN_PASSWORD", ""),
+			AdminName:     getEnv("BOOTSTRAP_ADMIN_NAME", "0906 Admin"),
 		},
 	}
 

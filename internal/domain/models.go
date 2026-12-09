@@ -70,10 +70,16 @@ type Inquiry struct {
 	BudgetTier     string          `json:"budget_tier,omitempty"`
 	Message        string          `json:"message"`
 	Status         InquiryStatus   `json:"status"`
+	AssignedTo     *string         `json:"assigned_to,omitempty"`
 	IdempotencyKey string          `json:"idempotency_key,omitempty"`
 	Metadata       json.RawMessage `json:"metadata,omitempty"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
+}
+
+type InquiryWithAttachments struct {
+	Inquiry
+	Attachments []Attachment `json:"attachments"`
 }
 
 type Service struct {

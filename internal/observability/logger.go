@@ -92,6 +92,14 @@ func WithActorID(ctx context.Context, actorID string) context.Context {
 	return context.WithValue(ctx, actorIDKey, actorID)
 }
 
+// ActorIDFromContext extracts the authenticated actor ID from ctx.
+func ActorIDFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(actorIDKey).(string); ok {
+		return v
+	}
+	return ""
+}
+
 // FromContext enriches base with request_id and actor_id if present on ctx.
 func FromContext(ctx context.Context, base *slog.Logger) *slog.Logger {
 	l := base

@@ -1,0 +1,7 @@
+# Default owner for all backend files
+* @0906TechConsult/backend-maintainers
+
+# Database migrations & security-critical paths
+/migrations/ @0906TechConsult/backend-maintainers
+/internal/security/ @0906TechConsult/backend-maintainers
+/api/openapi.yaml @0906TechConsult/backend-maintainers

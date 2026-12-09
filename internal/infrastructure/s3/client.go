@@ -1,0 +1,120 @@
+package s3
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/0906TechConsult/backend/internal/config"
+	"github.com/0906TechConsult/backend/internal/domain"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/google/uuid"
+)
+
+const MaxUploadBytes int64 = 25 * 1024 * 1024 // 25 MiB
+
+var allowedContentTypes = map[string]struct{}{
+	"application/pdf":                                                         {},
+	"image/png":                                                               {},
+	"image/jpeg":                                                              {},
+	"application/vnd.openxmlformats-officedocument.presentationml.presentation": {},
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document":   {},
+}
+
+// PresignResult holds the presigned upload URL and metadata returned to the frontend.
+type PresignResult struct {
+	URL       string    `json:"upload_url"`
+	S3Key     string    `json:"s3_key"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Client wraps AWS S3 v2 for presigned uploads/downloads (AWS S3, R2, MinIO).
+type Client struct {
+	s3Client   *s3.Client
+	presigner  *s3.PresignClient
+	bucket     string
+	presignTTL time.Duration
+}
+
+// NewClient creates an S3 client configured for production S3 or local MinIO.
+func NewClient(ctx context.Context, cfg config.S3Config) (*Client, error) {
+	opts := []func(*awsconfig.LoadOptions) error{
+		awsconfig.WithRegion(cfg.Region),
+	}
+	if cfg.AccessKey != "" && cfg.SecretKey != "" {
+		opts = append(opts, awsconfig.WithCredentialsProvider(
+			credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
+		))
+	}
+
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("load aws config: %w", err)
+	}
+
+	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
+		if cfg.Endpoint != "" {
+			o.BaseEndpoint = aws.String(cfg.Endpoint)
+		}
+		o.UsePathStyle = cfg.UsePathStyle
+	})
+
+	return &Client{
+		s3Client:   client,
+		presigner:  s3.NewPresignClient(client),
+		bucket:     cfg.Bucket,
+		presignTTL: cfg.PresignTTL,
+	}, nil
+}
+
+// PresignPut generates a short-lived presigned PUT URL after validating filename, MIME type, and size.
+func (c *Client) PresignPut(ctx context.Context, filename, contentType string, sizeBytes int64) (*PresignResult, error) {
+	if sizeBytes <= 0 || sizeBytes > MaxUploadBytes {
+		return nil, domain.NewValidationError("file size out of bounds", map[string]string{
+			"size_bytes": fmt.Sprintf("must be between 1 and %d bytes", MaxUploadBytes),
+		})
+	}
+
+	ct := strings.ToLower(strings.TrimSpace(contentType))
+	if _, ok := allowedContentTypes[ct]; !ok {
+		return nil, domain.NewValidationError("unsupported content type", map[string]string{
+			"content_type": "allowed types: pdf, png, jpeg, docx, pptx",
+		})
+	}
+
+	cleanExt := filepath.Ext(filepath.Base(filename))
+	key := fmt.Sprintf("inquiries/%s/%s%s", time.Now().UTC().Format("2006/01/02"), uuid.NewString(), cleanExt)
+
+	out, err := c.presigner.PresignPutObject(ctx, &s3.PutObjectInput{
+		Bucket:        aws.String(c.bucket),
+		Key:           aws.String(key),
+		ContentType:   aws.String(ct),
+		ContentLength: aws.Int64(sizeBytes),
+	}, s3.WithPresignExpires(c.presignTTL))
+	if err != nil {
+		return nil, fmt.Errorf("presign put object: %w", err)
+	}
+
+	return &PresignResult{
+		URL:       out.URL,
+		S3Key:     key,
+		ExpiresAt: time.Now().UTC().Add(c.presignTTL),
+	}, nil
+}
+
+// PresignGet generates a short-lived presigned GET URL for authorized staff/admin downloads.
+func (c *Client) PresignGet(ctx context.Context, s3Key string) (string, error) {
+	out, err := c.presigner.PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(c.bucket),
+		Key:    aws.String(s3Key),
+	}, s3.WithPresignExpires(c.presignTTL))
+	if err != nil {
+		return "", fmt.Errorf("presign get object: %w", err)
+	}
+	return out.URL, nil
+}

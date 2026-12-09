@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/0906TechConsult/backend/internal/config"
 	"github.com/0906TechConsult/backend/internal/observability"
+	"github.com/0906TechConsult/backend/internal/security"
 	"github.com/0906TechConsult/backend/internal/service"
 	httptransport "github.com/0906TechConsult/backend/internal/transport/http"
 )
@@ -92,5 +94,38 @@ func TestRouterZeroErrorLogsOnClientValidationAndUnauthorized(t *testing.T) {
 				t.Fatalf("unexpected ERROR log on 4xx client response: %s", line)
 			}
 		}
+	}
+}
+
+func TestRouterRBACEnforcement(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("config load: %v", err)
+	}
+
+	var logBuf bytes.Buffer
+	log := observability.NewLoggerWithWriter(&logBuf, "info", "json", "0906-test", "0.1.0", "test")
+	svc := service.NewAppService(nil, nil, nil, cfg)
+	h := httptransport.NewHandler(svc, okChecker{}, okChecker{}, log)
+	router := httptransport.NewRouter(cfg, h, nil, log)
+
+	now := time.Now().UTC()
+	staffToken, err := security.SignJWT(cfg.Security.JWTSecret, security.Claims{
+		Sub:  "staff-user-1",
+		Role: "staff",
+		Iat:  now.Unix(),
+		Exp:  now.Add(5 * time.Minute).Unix(),
+	})
+	if err != nil {
+		t.Fatalf("sign staff jwt: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/services", strings.NewReader(`{"slug":"x","title":"y","summary":"z"}`))
+	req.Header.Set("Authorization", "Bearer "+staffToken)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for staff role on admin-only endpoint, got %d", rec.Code)
 	}
 }

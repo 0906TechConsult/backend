@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/0906TechConsult/backend/internal/domain"
+	"github.com/0906TechConsult/backend/internal/observability"
 	"github.com/0906TechConsult/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
@@ -184,13 +185,127 @@ func (h *Handler) AdminUpdateInquiryStatus(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Actor ID is attached by AuthMiddleware; fallback empty if absent in unit tests.
-	inq, err := h.svc.UpdateInquiryStatus(r.Context(), id, req.Status, "", clientIP(r), r.UserAgent())
+	inq, err := h.svc.UpdateInquiryStatus(r.Context(), id, req.Status, observability.ActorIDFromContext(r.Context()), clientIP(r), r.UserAgent())
 	if err != nil {
 		WriteError(w, r, h.log, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, inq)
+}
+
+func (h *Handler) AuthMe(w http.ResponseWriter, r *http.Request) {
+	actorID := observability.ActorIDFromContext(r.Context())
+	user, err := h.svc.GetCurrentUser(r.Context(), actorID)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, user)
+}
+
+func (h *Handler) AdminGetInquiry(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	inq, err := h.svc.GetInquiry(r.Context(), id)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, inq)
+}
+
+func (h *Handler) AdminGetAttachmentURL(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	url, err := h.svc.GetAttachmentDownloadURL(r.Context(), id)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]string{"download_url": url})
+}
+
+func (h *Handler) AdminListServices(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListAllServices(r.Context())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"services": items})
+}
+
+func (h *Handler) AdminCreateService(w http.ResponseWriter, r *http.Request) {
+	var in service.ServiceInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	svc, err := h.svc.CreateService(r.Context(), in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, svc)
+}
+
+func (h *Handler) AdminUpdateService(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var in service.ServiceInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	svc, err := h.svc.UpdateService(r.Context(), id, in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, svc)
+}
+
+func (h *Handler) AdminDeleteService(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := h.svc.DeleteService(r.Context(), id); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (h *Handler) AdminListUsers(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	users, err := h.svc.ListUsers(r.Context(), limit, offset)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"users": users})
+}
+
+func (h *Handler) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
+	var in service.CreateUserInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	u, err := h.svc.CreateUser(r.Context(), in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, u)
+}
+
+func (h *Handler) AdminListAuditLogs(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	logs, err := h.svc.ListAuditLogs(r.Context(), limit, offset)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"audit_logs": logs})
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {

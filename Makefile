@@ -19,6 +19,7 @@ logs:
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/api ./cmd/api
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/worker ./cmd/worker
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/migrate ./cmd/migrate
 
 ## Run unit tests
 test:
@@ -47,15 +48,13 @@ fmt:
 tidy:
 	go mod tidy
 
-## Run database migrations up (requires migrate CLI or docker postgres)
+## Run database migrations up using the embedded Go migrator
 migrate-up:
-	docker compose -f docker-compose.dev.yml exec -T postgres psql -U postgres -d techconsult -f /migrations/000001_init_schema.up.sql
-	docker compose -f docker-compose.dev.yml exec -T postgres psql -U postgres -d techconsult -f /migrations/000002_seed_services.up.sql
+	go run ./cmd/migrate -direction=up
 
-## Rollback database migrations
+## Rollback database migrations using the embedded Go migrator
 migrate-down:
-	docker compose -f docker-compose.dev.yml exec -T postgres psql -U postgres -d techconsult -f /migrations/000002_seed_services.down.sql
-	docker compose -f docker-compose.dev.yml exec -T postgres psql -U postgres -d techconsult -f /migrations/000001_init_schema.down.sql
+	go run ./cmd/migrate -direction=down
 
 ## Build and start production compose stack
 docker-prod:

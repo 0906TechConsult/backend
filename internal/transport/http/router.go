@@ -42,13 +42,29 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				Post("/login", h.Login)
 			auth.Post("/refresh", h.Refresh)
 			auth.Post("/logout", h.Logout)
+			auth.With(AuthMiddleware(cfg.Security.JWTSecret, log)).
+				Get("/me", h.AuthMe)
 		})
 
 		// Protected Admin / Staff / Partner Portal
 		v1.Route("/admin", func(admin chi.Router) {
 			admin.Use(AuthMiddleware(cfg.Security.JWTSecret, log, domain.RoleAdmin, domain.RoleStaff, domain.RolePartner))
 			admin.Get("/inquiries", h.AdminListInquiries)
+			admin.Get("/inquiries/{id}", h.AdminGetInquiry)
 			admin.Patch("/inquiries/{id}/status", h.AdminUpdateInquiryStatus)
+			admin.Get("/attachments/{id}/download", h.AdminGetAttachmentURL)
+			admin.Get("/services", h.AdminListServices)
+			admin.Get("/audit-logs", h.AdminListAuditLogs)
+
+			// Strict Admin-only mutations
+			admin.Group(func(strict chi.Router) {
+				strict.Use(AuthMiddleware(cfg.Security.JWTSecret, log, domain.RoleAdmin))
+				strict.Post("/services", h.AdminCreateService)
+				strict.Patch("/services/{id}", h.AdminUpdateService)
+				strict.Delete("/services/{id}", h.AdminDeleteService)
+				strict.Get("/users", h.AdminListUsers)
+				strict.Post("/users", h.AdminCreateUser)
+			})
 		})
 	})
 

@@ -26,8 +26,32 @@ type CreateInquiryInput struct {
 	RoleTitle      string             `json:"role_title"`
 	BudgetTier     string             `json:"budget_tier"`
 	Message        string             `json:"message"`
+	AttachmentIDs  []string           `json:"attachment_ids"`
 	IdempotencyKey string             `json:"idempotency_key"`
 	Metadata       json.RawMessage    `json:"metadata"`
+}
+
+type PresignUploadResult struct {
+	AttachmentID string    `json:"attachment_id"`
+	UploadURL    string    `json:"upload_url"`
+	S3Key        string    `json:"s3_key"`
+	ExpiresAt    time.Time `json:"expires_at"`
+}
+
+type ServiceInput struct {
+	Slug         string          `json:"slug"`
+	Title        string          `json:"title"`
+	Summary      string          `json:"summary"`
+	Deliverables json.RawMessage `json:"deliverables"`
+	IsPublished  bool            `json:"is_published"`
+	SortOrder    int             `json:"sort_order"`
+}
+
+type CreateUserInput struct {
+	Email    string      `json:"email"`
+	FullName string      `json:"full_name"`
+	Password string      `json:"password"`
+	Role     domain.Role `json:"role"`
 }
 
 type TokenPair struct {
@@ -91,10 +115,27 @@ func (s *AppService) SubmitInquiry(ctx context.Context, in CreateInquiryInput, i
 		Metadata:       in.Metadata,
 	}
 
-	if err := s.store.CreateInquiryWithOutbox(ctx, inq, "inquiry.submitted", ipAddress, userAgent); err != nil {
+	if err := s.store.CreateInquiryWithOutbox(ctx, inq, in.AttachmentIDs, "inquiry.submitted", ipAddress, userAgent); err != nil {
 		return nil, err
 	}
 	return inq, nil
+}
+
+// GetInquiry fetches a single inquiry and its verified attachments.
+func (s *AppService) GetInquiry(ctx context.Context, id string) (*domain.InquiryWithAttachments, error) {
+	return s.store.GetInquiryByID(ctx, id)
+}
+
+// GetAttachmentDownloadURL generates a short-lived presigned GET URL for an attachment.
+func (s *AppService) GetAttachmentDownloadURL(ctx context.Context, attachmentID string) (string, error) {
+	if s.s3 == nil {
+		return "", domain.ErrInternal
+	}
+	att, err := s.store.GetAttachmentByID(ctx, attachmentID)
+	if err != nil {
+		return "", err
+	}
+	return s.s3.PresignGet(ctx, att.S3Key)
 }
 
 // ListInquiries lists inquiries for authorized staff/admin users.
@@ -132,8 +173,75 @@ func (s *AppService) ListServices(ctx context.Context) ([]domain.Service, error)
 	return services, nil
 }
 
+// ListAllServices returns all services for admin management.
+func (s *AppService) ListAllServices(ctx context.Context) ([]domain.Service, error) {
+	return s.store.ListAllServices(ctx)
+}
+
+// CreateService creates a service offering and invalidates the public services cache.
+func (s *AppService) CreateService(ctx context.Context, in ServiceInput) (*domain.Service, error) {
+	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
+	in.Title = strings.TrimSpace(in.Title)
+	in.Summary = strings.TrimSpace(in.Summary)
+	if in.Slug == "" || in.Title == "" || in.Summary == "" {
+		return nil, domain.NewValidationError("slug, title, and summary are required", nil)
+	}
+	svc := &domain.Service{
+		Slug:         in.Slug,
+		Title:        in.Title,
+		Summary:      in.Summary,
+		Deliverables: in.Deliverables,
+		IsPublished:  in.IsPublished,
+		SortOrder:    in.SortOrder,
+	}
+	if err := s.store.CreateService(ctx, svc); err != nil {
+		return nil, err
+	}
+	if s.redis != nil {
+		_ = s.redis.DeleteCache(ctx, servicesCacheKey)
+	}
+	return svc, nil
+}
+
+// UpdateService updates an existing service and invalidates the public services cache.
+func (s *AppService) UpdateService(ctx context.Context, id string, in ServiceInput) (*domain.Service, error) {
+	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
+	in.Title = strings.TrimSpace(in.Title)
+	in.Summary = strings.TrimSpace(in.Summary)
+	if in.Slug == "" || in.Title == "" || in.Summary == "" {
+		return nil, domain.NewValidationError("slug, title, and summary are required", nil)
+	}
+	svc := &domain.Service{
+		ID:           id,
+		Slug:         in.Slug,
+		Title:        in.Title,
+		Summary:      in.Summary,
+		Deliverables: in.Deliverables,
+		IsPublished:  in.IsPublished,
+		SortOrder:    in.SortOrder,
+	}
+	if err := s.store.UpdateService(ctx, svc); err != nil {
+		return nil, err
+	}
+	if s.redis != nil {
+		_ = s.redis.DeleteCache(ctx, servicesCacheKey)
+	}
+	return svc, nil
+}
+
+// DeleteService deletes a service and invalidates the public services cache.
+func (s *AppService) DeleteService(ctx context.Context, id string) error {
+	if err := s.store.DeleteService(ctx, id); err != nil {
+		return err
+	}
+	if s.redis != nil {
+		_ = s.redis.DeleteCache(ctx, servicesCacheKey)
+	}
+	return nil
+}
+
 // PresignUpload issues a short-lived S3 presigned PUT URL and records a pending attachment.
-func (s *AppService) PresignUpload(ctx context.Context, filename, contentType string, sizeBytes int64) (*s3.PresignResult, error) {
+func (s *AppService) PresignUpload(ctx context.Context, filename, contentType string, sizeBytes int64) (*PresignUploadResult, error) {
 	if s.s3 == nil {
 		return nil, domain.ErrInternal
 	}
@@ -152,7 +260,54 @@ func (s *AppService) PresignUpload(ctx context.Context, filename, contentType st
 	if err := s.store.CreateAttachment(ctx, att); err != nil {
 		return nil, err
 	}
-	return res, nil
+	return &PresignUploadResult{
+		AttachmentID: att.ID,
+		UploadURL:    res.URL,
+		S3Key:        res.S3Key,
+		ExpiresAt:    res.ExpiresAt,
+	}, nil
+}
+
+// GetCurrentUser returns the authenticated user's profile.
+func (s *AppService) GetCurrentUser(ctx context.Context, userID string) (*domain.User, error) {
+	return s.store.GetUserByID(ctx, userID)
+}
+
+// ListUsers returns all staff/admin/partner accounts.
+func (s *AppService) ListUsers(ctx context.Context, limit, offset int) ([]domain.User, error) {
+	return s.store.ListUsers(ctx, limit, offset)
+}
+
+// CreateUser creates a new staff/admin/partner account with Argon2id password hashing.
+func (s *AppService) CreateUser(ctx context.Context, in CreateUserInput) (*domain.User, error) {
+	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
+	in.FullName = strings.TrimSpace(in.FullName)
+	if _, err := mail.ParseAddress(in.Email); err != nil || in.FullName == "" || len(in.Password) < 10 {
+		return nil, domain.NewValidationError("valid email, full_name, and password (>= 10 chars) are required", nil)
+	}
+	if in.Role != domain.RoleAdmin && in.Role != domain.RoleStaff && in.Role != domain.RolePartner {
+		return nil, domain.NewValidationError("role must be admin, staff, or partner", nil)
+	}
+	hash, err := security.HashPassword(in.Password)
+	if err != nil {
+		return nil, err
+	}
+	u := &domain.User{
+		Email:        in.Email,
+		FullName:     in.FullName,
+		PasswordHash: hash,
+		Role:         in.Role,
+		IsActive:     true,
+	}
+	if err := s.store.CreateUser(ctx, u); err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+// ListAuditLogs returns recent immutable audit log records.
+func (s *AppService) ListAuditLogs(ctx context.Context, limit, offset int) ([]domain.AuditLog, error) {
+	return s.store.ListAuditLogs(ctx, limit, offset)
 }
 
 // Login authenticates a user and issues an access JWT + Redis-backed refresh token.

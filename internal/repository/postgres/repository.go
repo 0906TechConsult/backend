@@ -88,11 +88,12 @@ func (s *Store) GetUserByID(ctx context.Context, id string) (*domain.User, error
 	return &u, nil
 }
 
-// CreateInquiryWithOutbox atomically persists an inquiry, an audit log, and an outbox event
-// inside a single ACID transaction so no inquiry is ever lost in transit.
+// CreateInquiryWithOutbox atomically persists an inquiry, links verified attachments,
+// writes an audit log, and enqueues an outbox event inside a single ACID transaction.
 func (s *Store) CreateInquiryWithOutbox(
 	ctx context.Context,
 	inq *domain.Inquiry,
+	attachmentIDs []string,
 	eventType string,
 	ipAddress string,
 	userAgent string,
@@ -132,6 +133,16 @@ func (s *Store) CreateInquiryWithOutbox(
 		return fmt.Errorf("insert inquiry: %w", err)
 	}
 
+	if len(attachmentIDs) > 0 {
+		const linkAttachments = `
+			UPDATE attachments
+			SET inquiry_id = $1, status = 'verified'
+			WHERE id::text = ANY($2) AND status = 'pending'`
+		if _, err := tx.Exec(ctx, linkAttachments, inq.ID, attachmentIDs); err != nil {
+			return fmt.Errorf("link attachments: %w", err)
+		}
+	}
+
 	payloadBytes, err := json.Marshal(inq)
 	if err != nil {
 		return fmt.Errorf("marshal outbox payload: %w", err)
@@ -155,6 +166,53 @@ func (s *Store) CreateInquiryWithOutbox(
 		return fmt.Errorf("commit inquiry tx: %w", err)
 	}
 	return nil
+}
+
+// GetInquiryByID returns a single inquiry along with its linked attachments.
+func (s *Store) GetInquiryByID(ctx context.Context, id string) (*domain.InquiryWithAttachments, error) {
+	const q = `
+		SELECT id, inquiry_type, full_name, email, company, role_title, budget_tier, message, status, assigned_to, COALESCE(idempotency_key, ''), metadata, created_at, updated_at
+		FROM inquiries
+		WHERE id = $1`
+
+	var res domain.InquiryWithAttachments
+	var iType, iStatus string
+	err := s.pool.QueryRow(ctx, q, id).Scan(
+		&res.ID, &iType, &res.FullName, &res.Email, &res.Company,
+		&res.RoleTitle, &res.BudgetTier, &res.Message, &iStatus,
+		&res.AssignedTo, &res.IdempotencyKey, &res.Metadata, &res.CreatedAt, &res.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.NewNotFoundError("inquiry not found")
+		}
+		return nil, fmt.Errorf("get inquiry: %w", err)
+	}
+	res.InquiryType = domain.InquiryType(iType)
+	res.Status = domain.InquiryStatus(iStatus)
+
+	const attQ = `
+		SELECT id, inquiry_id, s3_key, filename, content_type, size_bytes, status, created_at
+		FROM attachments
+		WHERE inquiry_id = $1 AND status != 'deleted'
+		ORDER BY created_at ASC`
+	rows, err := s.pool.Query(ctx, attQ, id)
+	if err != nil {
+		return nil, fmt.Errorf("list inquiry attachments: %w", err)
+	}
+	defer rows.Close()
+
+	res.Attachments = make([]domain.Attachment, 0)
+	for rows.Next() {
+		var a domain.Attachment
+		var aStatus string
+		if err := rows.Scan(&a.ID, &a.InquiryID, &a.S3Key, &a.Filename, &a.ContentType, &a.SizeBytes, &aStatus, &a.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan attachment: %w", err)
+		}
+		a.Status = domain.AttachmentStatus(aStatus)
+		res.Attachments = append(res.Attachments, a)
+	}
+	return &res, rows.Err()
 }
 
 // ListInquiries returns paginated inquiries filtered optionally by status or inquiry_type.
@@ -228,11 +286,15 @@ func (s *Store) UpdateInquiryStatus(ctx context.Context, id string, status domai
 	inq.InquiryType = domain.InquiryType(iType)
 	inq.Status = domain.InquiryStatus(iStatus)
 
+	var actorPtr *string
+	if actorID != "" {
+		actorPtr = &actorID
+	}
 	changes, _ := json.Marshal(map[string]string{"status": string(status)})
 	const insertAudit = `
 		INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, ip_address, user_agent, changes)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`
-	if _, err := tx.Exec(ctx, insertAudit, actorID, "inquiry.status_updated", "inquiry", inq.ID, ipAddress, userAgent, changes); err != nil {
+	if _, err := tx.Exec(ctx, insertAudit, actorPtr, "inquiry.status_updated", "inquiry", inq.ID, ipAddress, userAgent, changes); err != nil {
 		return nil, fmt.Errorf("insert audit log: %w", err)
 	}
 

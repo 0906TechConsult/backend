@@ -87,6 +87,14 @@ paths:
       responses:
         "200":
           description: Logged out
+  /api/v1/auth/me:
+    get:
+      summary: Get current authenticated user profile
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current user profile
   /api/v1/admin/inquiries:
     get:
       summary: List inquiries (Admin/Staff/Partner)
@@ -95,6 +103,21 @@ paths:
       responses:
         "200":
           description: Paginated inquiries
+  /api/v1/admin/inquiries/{id}:
+    get:
+      summary: Get inquiry details with verified attachments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Inquiry with attachments
   /api/v1/admin/inquiries/{id}/status:
     patch:
       summary: Update inquiry status
@@ -121,6 +144,84 @@ paths:
       responses:
         "200":
           description: Updated inquiry
+  /api/v1/admin/attachments/{id}/download:
+    get:
+      summary: Get short-lived presigned download URL for an inquiry attachment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Presigned download URL
+  /api/v1/admin/services:
+    get:
+      summary: List all services (published & draft)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: All services
+    post:
+      summary: Create a new company service (Admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created service
+  /api/v1/admin/services/{id}:
+    patch:
+      summary: Update a company service (Admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Updated service
+    delete:
+      summary: Delete a company service (Admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Deleted
+  /api/v1/admin/users:
+    get:
+      summary: List staff/admin/partner users (Admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: User list
+    post:
+      summary: Create a staff/admin/partner user (Admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created user
+  /api/v1/admin/audit-logs:
+    get:
+      summary: List immutable audit logs
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Audit log entries
 components:
   securitySchemes:
     bearerAuth:
@@ -141,6 +242,9 @@ components:
         role_title: { type: string }
         budget_tier: { type: string }
         message: { type: string, minLength: 10, maxLength: 5000 }
+        attachment_ids:
+          type: array
+          items: { type: string, format: uuid }
         idempotency_key: { type: string }
         metadata: { type: object }
     PresignUploadRequest:

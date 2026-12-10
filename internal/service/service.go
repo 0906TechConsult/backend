@@ -87,7 +87,7 @@ func (s *AppService) SubmitInquiry(ctx context.Context, in CreateInquiryInput, i
 	in.Message = strings.TrimSpace(in.Message)
 
 	if !in.InquiryType.Valid() {
-		fields["inquiry_type"] = "must be one of: investor, founder, enterprise_client, general"
+		fields["inquiry_type"] = "must be one of: investor, founder, enterprise_client, training, general"
 	}
 	if len(in.FullName) < 2 || len(in.FullName) > 120 {
 		fields["full_name"] = "must be between 2 and 120 characters"

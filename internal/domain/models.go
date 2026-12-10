@@ -19,12 +19,13 @@ const (
 	InquiryTypeInvestor         InquiryType = "investor"
 	InquiryTypeFounder          InquiryType = "founder"
 	InquiryTypeEnterpriseClient InquiryType = "enterprise_client"
+	InquiryTypeTraining         InquiryType = "training"
 	InquiryTypeGeneral          InquiryType = "general"
 )
 
 func (t InquiryType) Valid() bool {
 	switch t {
-	case InquiryTypeInvestor, InquiryTypeFounder, InquiryTypeEnterpriseClient, InquiryTypeGeneral:
+	case InquiryTypeInvestor, InquiryTypeFounder, InquiryTypeEnterpriseClient, InquiryTypeTraining, InquiryTypeGeneral:
 		return true
 	default:
 		return false

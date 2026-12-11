@@ -25,12 +25,19 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 	r.Get("/readyz", h.Readyz)
 
 	r.Route("/api/v1", func(v1 chi.Router) {
-		// Public catalog
+		// Public catalog & backend-driven CMS content
+		v1.Get("/public/bootstrap", h.PublicBootstrap)
 		v1.Get("/services", h.ListServices)
+		v1.Get("/projects", h.ListProjects)
+		v1.Get("/projects/{slug}", h.GetProjectBySlug)
+		v1.Get("/team", h.ListTeam)
+		v1.Get("/faqs", h.ListFAQs)
 
-		// Public investor / founder / enterprise outreach (rate limited)
+		// Public investor / founder / enterprise outreach & subscriptions (rate limited)
 		v1.With(RateLimitMiddleware(rdb, log, "inquiry", cfg.Rate.InquiryRPM)).
 			Post("/inquiries", h.SubmitInquiry)
+		v1.With(RateLimitMiddleware(rdb, log, "subscribe", cfg.Rate.InquiryRPM)).
+			Post("/subscribers", h.Subscribe)
 
 		// Presigned S3 upload (rate limited)
 		v1.With(RateLimitMiddleware(rdb, log, "upload", cfg.Rate.InquiryRPM)).
@@ -40,30 +47,48 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 		v1.Route("/auth", func(auth chi.Router) {
 			auth.With(RateLimitMiddleware(rdb, log, "auth", cfg.Rate.AuthRPM)).
 				Post("/login", h.Login)
-			auth.Post("/refresh", h.Refresh)
-			auth.Post("/logout", h.Logout)
-			auth.With(AuthMiddleware(cfg.Security.JWTSecret, log)).
+			auth.With(RateLimitMiddleware(rdb, log, "auth_refresh", cfg.Rate.AuthRPM)).
+				Post("/refresh", h.Refresh)
+			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
+				Post("/logout", h.Logout)
+			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
 				Get("/me", h.AuthMe)
 		})
 
 		// Protected Admin / Staff / Partner Portal
 		v1.Route("/admin", func(admin chi.Router) {
-			admin.Use(AuthMiddleware(cfg.Security.JWTSecret, log, domain.RoleAdmin, domain.RoleStaff, domain.RolePartner))
+			admin.Use(AuthMiddleware(cfg.Security.JWTSecret, rdb, log, domain.RoleAdmin, domain.RoleStaff, domain.RolePartner))
 			admin.Get("/inquiries", h.AdminListInquiries)
 			admin.Get("/inquiries/{id}", h.AdminGetInquiry)
 			admin.Patch("/inquiries/{id}/status", h.AdminUpdateInquiryStatus)
+			admin.Patch("/inquiries/{id}/assign", h.AdminAssignInquiry)
 			admin.Get("/attachments/{id}/download", h.AdminGetAttachmentURL)
 			admin.Get("/services", h.AdminListServices)
+			admin.Get("/projects", h.AdminListProjects)
+			admin.Get("/team", h.AdminListTeam)
+			admin.Get("/faqs", h.AdminListFAQs)
 			admin.Get("/audit-logs", h.AdminListAuditLogs)
 
-			// Strict Admin-only mutations
+			// Strict Admin-only mutations (reuses verified context role without re-parsing JWT)
 			admin.Group(func(strict chi.Router) {
-				strict.Use(AuthMiddleware(cfg.Security.JWTSecret, log, domain.RoleAdmin))
+				strict.Use(RequireRole(log, domain.RoleAdmin))
 				strict.Post("/services", h.AdminCreateService)
 				strict.Patch("/services/{id}", h.AdminUpdateService)
 				strict.Delete("/services/{id}", h.AdminDeleteService)
 				strict.Get("/users", h.AdminListUsers)
 				strict.Post("/users", h.AdminCreateUser)
+				strict.Patch("/users/{id}", h.AdminUpdateUser)
+				strict.Put("/site-settings/{key}", h.AdminUpsertSiteSetting)
+				strict.Post("/projects", h.AdminCreateProject)
+				strict.Patch("/projects/{id}", h.AdminUpdateProject)
+				strict.Delete("/projects/{id}", h.AdminDeleteProject)
+				strict.Post("/team", h.AdminCreateTeamMember)
+				strict.Patch("/team/{id}", h.AdminUpdateTeamMember)
+				strict.Delete("/team/{id}", h.AdminDeleteTeamMember)
+				strict.Post("/faqs", h.AdminCreateFAQ)
+				strict.Patch("/faqs/{id}", h.AdminUpdateFAQ)
+				strict.Delete("/faqs/{id}", h.AdminDeleteFAQ)
+				strict.Get("/subscribers", h.AdminListSubscribers)
 			})
 		})
 	})

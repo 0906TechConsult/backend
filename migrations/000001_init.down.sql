@@ -1,10 +1,20 @@
 -- 000001_init.down.sql
 -- Cleanly tears down all schema objects in reverse dependency order.
 
+DROP TRIGGER IF EXISTS trg_subscribers_updated_at ON subscribers;
+DROP TRIGGER IF EXISTS trg_faqs_updated_at ON faqs;
+DROP TRIGGER IF EXISTS trg_team_members_updated_at ON team_members;
+DROP TRIGGER IF EXISTS trg_projects_updated_at ON projects;
+DROP TRIGGER IF EXISTS trg_site_settings_updated_at ON site_settings;
 DROP TRIGGER IF EXISTS trg_services_updated_at ON services;
 DROP TRIGGER IF EXISTS trg_inquiries_updated_at ON inquiries;
 DROP TRIGGER IF EXISTS trg_users_updated_at ON users;
 
+DROP TABLE IF EXISTS subscribers;
+DROP TABLE IF EXISTS faqs;
+DROP TABLE IF EXISTS team_members;
+DROP TABLE IF EXISTS projects;
+DROP TABLE IF EXISTS site_settings;
 DROP TABLE IF EXISTS audit_logs;
 DROP TABLE IF EXISTS outbox_events;
 DROP TABLE IF EXISTS attachments;

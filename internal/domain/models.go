@@ -19,12 +19,13 @@ const (
 	InquiryTypeInvestor         InquiryType = "investor"
 	InquiryTypeFounder          InquiryType = "founder"
 	InquiryTypeEnterpriseClient InquiryType = "enterprise_client"
+	InquiryTypeTraining         InquiryType = "training"
 	InquiryTypeGeneral          InquiryType = "general"
 )
 
 func (t InquiryType) Valid() bool {
 	switch t {
-	case InquiryTypeInvestor, InquiryTypeFounder, InquiryTypeEnterpriseClient, InquiryTypeGeneral:
+	case InquiryTypeInvestor, InquiryTypeFounder, InquiryTypeEnterpriseClient, InquiryTypeTraining, InquiryTypeGeneral:
 		return true
 	default:
 		return false
@@ -143,4 +144,86 @@ type AuditLog struct {
 	UserAgent    string          `json:"user_agent,omitempty"`
 	Changes      json.RawMessage `json:"changes,omitempty"`
 	CreatedAt    time.Time       `json:"created_at"`
+}
+
+type SiteSetting struct {
+	Key       string          `json:"key"`
+	Value     json.RawMessage `json:"value"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
+type Project struct {
+	ID          string          `json:"id"`
+	Slug        string          `json:"slug"`
+	Title       string          `json:"title"`
+	ClientName  string          `json:"client_name,omitempty"`
+	Industry    string          `json:"industry,omitempty"`
+	Summary     string          `json:"summary"`
+	Challenge   string          `json:"challenge,omitempty"`
+	Solution    string          `json:"solution,omitempty"`
+	Outcomes    json.RawMessage `json:"outcomes"`
+	CoverS3Key  string          `json:"cover_s3_key,omitempty"`
+	IsFeatured  bool            `json:"is_featured"`
+	IsPublished bool            `json:"is_published"`
+	SortOrder   int             `json:"sort_order"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+}
+
+type TeamMember struct {
+	ID          string    `json:"id"`
+	FullName    string    `json:"full_name"`
+	RoleTitle   string    `json:"role_title"`
+	Bio         string    `json:"bio,omitempty"`
+	AvatarS3Key string    `json:"avatar_s3_key,omitempty"`
+	LinkedInURL string    `json:"linkedin_url,omitempty"`
+	IsPublished bool      `json:"is_published"`
+	SortOrder   int       `json:"sort_order"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type FAQ struct {
+	ID          string    `json:"id"`
+	Category    string    `json:"category"`
+	Question    string    `json:"question"`
+	Answer      string    `json:"answer"`
+	IsPublished bool      `json:"is_published"`
+	SortOrder   int       `json:"sort_order"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type Subscriber struct {
+	ID             string    `json:"id"`
+	Email          string    `json:"email"`
+	SubscriberType string    `json:"subscriber_type"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// PublicBootstrap aggregates all public site content into a single Redis-cached response.
+type PublicBootstrap struct {
+	Settings map[string]json.RawMessage `json:"settings"`
+	Services []Service                  `json:"services"`
+	Projects []Project                  `json:"projects"`
+	Team     []TeamMember               `json:"team"`
+	FAQs     []FAQ                      `json:"faqs"`
+}
+
+// EmailBranding controls the signature banner image, logo, social links, and compliance footer
+// rendered inside the body of outgoing emails.
+type EmailBranding struct {
+	SenderName        string            `json:"sender_name"`
+	SenderTitle       string            `json:"sender_title"`
+	SignatureImageURL string            `json:"signature_image_url"`
+	SignatureS3Key    string            `json:"signature_s3_key,omitempty"`
+	LogoImageURL      string            `json:"logo_image_url"`
+	CompanyName       string            `json:"company_name"`
+	CompanyLegalName  string            `json:"company_legal_name"`
+	ComplianceNote    string            `json:"compliance_note"`
+	PrivacyPolicyURL  string            `json:"privacy_policy_url"`
+	UnsubscribeURL    string            `json:"unsubscribe_url"`
+	SocialLinks       map[string]string `json:"social_links"`
 }

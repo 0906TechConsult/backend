@@ -103,13 +103,45 @@ func sanitizeHeader(v string) string {
 
 var ackTmpl = template.Must(template.New("ack").Parse(`<!DOCTYPE html>
 <html>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #111827; line-height: 1.6;">
-  <h2>Thank you for reaching out to 0906 Technologies</h2>
-  <p>Hello {{.FullName}},</p>
-  <p>We have received your <strong>{{.InquiryType}}</strong> inquiry (Reference ID: <code>{{.ID}}</code>).</p>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #111827; line-height: 1.6; max-width: 640px; margin: 0 auto; padding: 24px;">
+  <h2 style="margin-bottom: 16px;">Thank you for reaching out to {{.CompanyName}}</h2>
+  <p>Hello {{.Inquiry.FullName}},</p>
+  <p>We have received your <strong>{{.Inquiry.InquiryType}}</strong> inquiry (Reference ID: <code>{{.Inquiry.ID}}</code>).</p>
   <p>A senior partner from our team will review your message and respond within one business day.</p>
+  <p style="margin-top: 24px;">Warm regards,</p>
+  {{if .Branding.SignatureImageURL}}
+  <div style="margin: 16px 0 24px 0;">
+    <img src="{{.Branding.SignatureImageURL}}" alt="{{.Branding.SenderName}} Signature" style="max-width: 100%; height: auto; border-radius: 10px; display: block;" />
+  </div>
+  {{else if .Branding.SenderName}}
+  <p style="margin: 12px 0 24px 0;"><strong>{{.Branding.SenderName}}</strong><br /><span style="color: #6b7280; font-size: 13px;">{{.Branding.SenderTitle}}</span></p>
+  {{end}}
   <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0;" />
-  <p style="font-size: 12px; color: #6b7280;">0906 Technologies &bull; Enterprise Engineering &amp; Advisory</p>
+  <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom: 16px;">
+    <tr>
+      <td style="font-weight: 600; font-size: 14px; color: #111827;">{{.CompanyName}}</td>
+      <td align="right">
+        {{if .Branding.LogoImageURL}}
+        <img src="{{.Branding.LogoImageURL}}" alt="{{.CompanyName}}" style="height: 22px; width: auto; display: inline-block;" />
+        {{end}}
+      </td>
+    </tr>
+  </table>
+  {{if .Branding.SocialLinks}}
+  <p style="font-size: 12px; color: #6b7280; margin: 0 0 16px 0;">
+    CONNECT:
+    {{range $platform, $url := .Branding.SocialLinks}}
+      <a href="{{$url}}" style="color: #111827; text-decoration: none; margin-left: 8px; text-transform: capitalize;">{{$platform}}</a>
+    {{end}}
+  </p>
+  {{end}}
+  <p style="font-size: 11px; color: #6b7280; line-height: 1.5; margin: 0;">
+    <strong>{{.Branding.CompanyLegalName}}</strong><br />
+    {{.Branding.ComplianceNote}}<br />
+    {{if .Branding.UnsubscribeURL}}<a href="{{.Branding.UnsubscribeURL}}" style="color: #dc2626; text-decoration: none;">Unsubscribe</a>{{end}}
+    {{if and .Branding.UnsubscribeURL .Branding.PrivacyPolicyURL}} &nbsp;|&nbsp; {{end}}
+    {{if .Branding.PrivacyPolicyURL}}<a href="{{.Branding.PrivacyPolicyURL}}" style="color: #6b7280; text-decoration: none;">Privacy Policy</a>{{end}}
+  </p>
 </body>
 </html>`))
 
@@ -130,10 +162,44 @@ var teamTmpl = template.Must(template.New("team").Parse(`<!DOCTYPE html>
 </body>
 </html>`))
 
-// RenderInquiryAck renders the confirmation email sent to an investor/founder/client.
+type ackTemplateData struct {
+	Inquiry     domain.Inquiry
+	Branding    domain.EmailBranding
+	CompanyName string
+}
+
+func defaultBranding(b *domain.EmailBranding) domain.EmailBranding {
+	if b == nil {
+		return domain.EmailBranding{
+			CompanyName:      "0906 Technologies",
+			CompanyLegalName: "0906 Technologies Limited",
+			ComplianceNote:   "This official communication was transmitted via 0906 Technologies Enterprise Systems. NDPR & GDPR compliant data processing.",
+		}
+	}
+	res := *b
+	if res.CompanyName == "" {
+		res.CompanyName = "0906 Technologies"
+	}
+	if res.CompanyLegalName == "" {
+		res.CompanyLegalName = res.CompanyName + " Limited"
+	}
+	return res
+}
+
+// RenderInquiryAck renders the confirmation email with default branding.
 func RenderInquiryAck(inq domain.Inquiry) (string, error) {
+	return RenderInquiryAckWithBranding(inq, nil)
+}
+
+// RenderInquiryAckWithBranding renders the confirmation email with uploaded signature banner & footer.
+func RenderInquiryAckWithBranding(inq domain.Inquiry, branding *domain.EmailBranding) (string, error) {
+	b := defaultBranding(branding)
 	var buf bytes.Buffer
-	if err := ackTmpl.Execute(&buf, inq); err != nil {
+	if err := ackTmpl.Execute(&buf, ackTemplateData{
+		Inquiry:     inq,
+		Branding:    b,
+		CompanyName: b.CompanyName,
+	}); err != nil {
 		return "", err
 	}
 	return buf.String(), nil

@@ -3,6 +3,7 @@ package httptransport
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -153,7 +154,8 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.svc.Logout(r.Context(), req.RefreshToken); err != nil {
+	jti := observability.TokenJTIFromContext(r.Context())
+	if err := h.svc.Logout(r.Context(), req.RefreshToken, jti); err != nil {
 		WriteError(w, r, h.log, err)
 		return
 	}
@@ -297,15 +299,28 @@ func (h *Handler) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) AdminListAuditLogs(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	offset, _ := strconv.Atoi(q.Get("offset"))
+	limit, offset := parsePagination(r)
 	logs, err := h.svc.ListAuditLogs(r.Context(), limit, offset)
 	if err != nil {
 		WriteError(w, r, h.log, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"audit_logs": logs})
+}
+
+func parsePagination(r *http.Request) (limit, offset int) {
+	q := r.URL.Query()
+	limit, _ = strconv.Atoi(q.Get("limit"))
+	offset, _ = strconv.Atoi(q.Get("offset"))
+	if limit <= 0 {
+		limit = 50
+	} else if limit > 100 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	return limit, offset
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
@@ -315,6 +330,12 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return domain.NewValidationError("malformed JSON payload", map[string]string{
 			"body": err.Error(),
+		})
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return domain.NewValidationError("unexpected trailing data in JSON body", map[string]string{
+			"body": "must contain a single JSON value",
 		})
 	}
 	return nil

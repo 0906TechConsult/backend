@@ -157,8 +157,8 @@ func RateLimitMiddleware(rdb *redis.Client, log *slog.Logger, bucket string, rpm
 	}
 }
 
-// AuthMiddleware validates Bearer JWTs and attaches actor ID + role to context.
-func AuthMiddleware(jwtSecret string, log *slog.Logger, allowedRoles ...domain.Role) func(http.Handler) http.Handler {
+// AuthMiddleware validates Bearer JWTs, checks Redis JTI revocation, and attaches actor context.
+func AuthMiddleware(jwtSecret string, rdb *redis.Client, log *slog.Logger, allowedRoles ...domain.Role) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authHeader := r.Header.Get("Authorization")
@@ -173,27 +173,61 @@ func AuthMiddleware(jwtSecret string, log *slog.Logger, allowedRoles ...domain.R
 				return
 			}
 
+			if rdb != nil && claims.JTI != "" {
+				if revoked, err := rdb.IsAccessTokenRevoked(r.Context(), claims.JTI); err == nil && revoked {
+					WriteError(w, r, log, domain.NewUnauthorizedError("token has been revoked"))
+					return
+				}
+			}
+
 			if len(allowedRoles) > 0 && !slices.Contains(allowedRoles, domain.Role(claims.Role)) {
 				WriteError(w, r, log, domain.NewForbiddenError("insufficient permissions"))
 				return
 			}
 
 			ctx := observability.WithActorID(r.Context(), claims.Sub)
+			ctx = observability.WithActorRole(ctx, claims.Role)
+			ctx = observability.WithTokenJTI(ctx, claims.JTI)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
 
+// RequireRole enforces RBAC against the already-verified actor role in context.
+func RequireRole(log *slog.Logger, allowedRoles ...domain.Role) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			role := domain.Role(observability.ActorRoleFromContext(r.Context()))
+			if !slices.Contains(allowedRoles, role) {
+				WriteError(w, r, log, domain.NewForbiddenError("insufficient permissions"))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		if len(parts) > 0 {
-			return strings.TrimSpace(parts[0])
+	remoteHost, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		remoteHost = strings.TrimSpace(r.RemoteAddr)
+	}
+	remoteIP := net.ParseIP(remoteHost)
+
+	// Only trust X-Forwarded-For when the direct peer is a private/loopback proxy.
+	if remoteIP != nil && (remoteIP.IsLoopback() || remoteIP.IsPrivate()) {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			for _, part := range strings.Split(xff, ",") {
+				candidate := strings.TrimSpace(part)
+				if parsed := net.ParseIP(candidate); parsed != nil {
+					return parsed.String()
+				}
+			}
 		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		return host
+
+	if remoteIP != nil {
+		return remoteIP.String()
 	}
-	return r.RemoteAddr
+	return remoteHost
 }

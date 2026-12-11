@@ -3,7 +3,6 @@ package httptransport
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 
 	"github.com/0906TechConsult/backend/internal/observability"
 	"github.com/0906TechConsult/backend/internal/service"
@@ -160,9 +159,7 @@ func (h *Handler) AdminDeleteFAQ(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) AdminListSubscribers(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	offset, _ := strconv.Atoi(q.Get("offset"))
+	limit, offset := parsePagination(r)
 	items, err := h.svc.ListSubscribers(r.Context(), limit, offset)
 	if err != nil {
 		WriteError(w, r, h.log, err)

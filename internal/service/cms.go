@@ -12,7 +12,10 @@ import (
 	"github.com/google/uuid"
 )
 
-var validSettingKeyRe = regexp.MustCompile(`^[a-z0-9_-]{2,64}$`)
+var (
+	validSettingKeyRe = regexp.MustCompile(`^[a-z0-9_-]{2,64}$`)
+	validSlugRe       = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+)
 
 const publicBootstrapCacheKey = "public_bootstrap_v1"
 
@@ -85,6 +88,10 @@ func (s *AppService) ListProjects(ctx context.Context) ([]domain.Project, error)
 }
 
 func (s *AppService) GetProjectBySlug(ctx context.Context, slug string) (*domain.Project, error) {
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	if !validSlugRe.MatchString(slug) {
+		return nil, domain.NewValidationError("invalid project slug", map[string]string{"slug": "must be lowercase alphanumeric with hyphens"})
+	}
 	return s.store.GetProjectBySlug(ctx, slug)
 }
 
@@ -109,6 +116,14 @@ func (s *AppService) CreateProject(ctx context.Context, in ProjectInput) (*domai
 	in.Summary = strings.TrimSpace(in.Summary)
 	if in.Slug == "" || in.Title == "" || in.Summary == "" {
 		return nil, domain.NewValidationError("slug, title, and summary are required", nil)
+	}
+	if !validSlugRe.MatchString(in.Slug) {
+		return nil, domain.NewValidationError("invalid project slug", map[string]string{"slug": "must be lowercase alphanumeric with hyphens"})
+	}
+	if len(in.Outcomes) == 0 {
+		in.Outcomes = json.RawMessage(`[]`)
+	} else if !json.Valid(in.Outcomes) {
+		return nil, domain.NewValidationError("outcomes must be valid JSON", map[string]string{"outcomes": "invalid JSON"})
 	}
 	p := &domain.Project{
 		Slug:        in.Slug,

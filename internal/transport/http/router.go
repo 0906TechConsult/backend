@@ -47,7 +47,8 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 		v1.Route("/auth", func(auth chi.Router) {
 			auth.With(RateLimitMiddleware(rdb, log, "auth", cfg.Rate.AuthRPM)).
 				Post("/login", h.Login)
-			auth.Post("/refresh", h.Refresh)
+			auth.With(RateLimitMiddleware(rdb, log, "auth_refresh", cfg.Rate.AuthRPM)).
+				Post("/refresh", h.Refresh)
 			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
 				Post("/logout", h.Logout)
 			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).

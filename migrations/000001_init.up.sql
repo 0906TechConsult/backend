@@ -28,10 +28,10 @@ CREATE TRIGGER trg_users_updated_at
     BEFORE UPDATE ON users
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- 2. Business Inquiries (Investors, Founders, Enterprise Clients)
+-- 2. Business Inquiries (Investors, Founders, Enterprise Clients, Corporate Training)
 CREATE TABLE IF NOT EXISTS inquiries (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    inquiry_type TEXT NOT NULL CHECK (inquiry_type IN ('investor', 'founder', 'enterprise_client', 'general')),
+    inquiry_type TEXT NOT NULL CHECK (inquiry_type IN ('investor', 'founder', 'enterprise_client', 'training', 'general')),
     full_name TEXT NOT NULL,
     email TEXT NOT NULL,
     company TEXT NOT NULL DEFAULT '',
@@ -206,3 +206,77 @@ CREATE TABLE IF NOT EXISTS subscribers (
 CREATE TRIGGER trg_subscribers_updated_at
     BEFORE UPDATE ON subscribers
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 12. Initial Client Case Studies (Idempotent Seed)
+INSERT INTO projects (
+    slug,
+    title,
+    client_name,
+    industry,
+    summary,
+    challenge,
+    solution,
+    outcomes,
+    cover_s3_key,
+    is_featured,
+    is_published,
+    sort_order
+)
+VALUES
+    (
+        'dexta-africa',
+        'Modern Real Estate Website, Client Portals & Email Marketing',
+        'Dexta Africa',
+        'Real Estate',
+        'Redeveloped Dexta Africa''s website into a modern, user-centered real estate platform, integrated structured email marketing, and introduced digital portals to simplify client communication and internal workflows.',
+        'Prospective property buyers and partners needed a clearer, more trustworthy digital experience, while internal teams spent significant time handling manual client follow-ups and scattered property inquiries.',
+        'We redesigned the company website around buyer clarity and mobile speed, integrated automated email marketing journeys, and built dedicated digital portals that connect client requests directly to internal team workflows.',
+        '["User-centered real estate website","Integrated email marketing","Client communication portals","Streamlined internal processes"]'::jsonb,
+        '/images/studio-team.jpg',
+        true,
+        true,
+        1
+    ),
+    (
+        'claudygod-music-ministry',
+        'Official Web Platform, Mobile App & Digital Visibility',
+        'ClaudyGod Music & Ministry',
+        'Media & Ministry',
+        'Built the official website and dedicated mobile application for ClaudyGod Music & Ministry, strengthening digital visibility and connecting their content seamlessly with a global audience.',
+        'Audiences across regions needed one dependable home to discover releases, follow ministry updates, and engage on both web and mobile without fragmented links.',
+        'We designed and delivered a cohesive web platform paired with a dedicated mobile application, structured content publishing, and search-ready visibility across key digital channels.',
+        '["Official web platform launch","Dedicated mobile application","Expanded global digital visibility"]'::jsonb,
+        '/images/advisory-session.jpg',
+        true,
+        true,
+        2
+    ),
+    (
+        'wisdom-church',
+        'Digital Presence & Connected Member Communication Systems',
+        'Wisdom Church',
+        'Faith & Community',
+        'Elevated Wisdom Church''s digital presence and introduced reliable online communication channels that keep members and newcomers connected throughout the week.',
+        'Important announcements, events, and community updates needed a clearer, more accessible online channel so members and first-time visitors could stay informed effortlessly.',
+        'We refreshed their digital presence with an approachable web experience, clear visitor pathways, and structured online communication tools built for consistent weekly engagement.',
+        '["Modern community web presence","Clearer member communication","Accessible visitor pathways"]'::jsonb,
+        '/images/cloud-infrastructure.jpg',
+        false,
+        true,
+        3
+    ),
+    (
+        'merp-services',
+        'Custom E-Learning Portal for Structured Digital Training',
+        'MERP Services',
+        'Corporate Training',
+        'Designing and building a tailored E-Learning Portal for MERP Services to support structured course delivery, smooth learner onboarding, and scalable online training.',
+        'Delivering structured corporate and professional training online required a dependable portal where learners could enroll, access course materials cleanly, and progress without technical friction.',
+        'We are engineering a dedicated E-Learning Portal tailored to MERP Services'' curriculum—combining intuitive learner onboarding, organized course modules, and simple administrative management.',
+        '["Custom E-Learning Portal","Smooth learner onboarding","Scalable course delivery"]'::jsonb,
+        '/images/workflow-systems.jpg',
+        false,
+        true,
+        4
+    )
+ON CONFLICT (slug) DO NOTHING;

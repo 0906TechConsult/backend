@@ -299,15 +299,28 @@ func (h *Handler) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) AdminListAuditLogs(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	offset, _ := strconv.Atoi(q.Get("offset"))
+	limit, offset := parsePagination(r)
 	logs, err := h.svc.ListAuditLogs(r.Context(), limit, offset)
 	if err != nil {
 		WriteError(w, r, h.log, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"audit_logs": logs})
+}
+
+func parsePagination(r *http.Request) (limit, offset int) {
+	q := r.URL.Query()
+	limit, _ = strconv.Atoi(q.Get("limit"))
+	offset, _ = strconv.Atoi(q.Get("offset"))
+	if limit <= 0 {
+		limit = 50
+	} else if limit > 100 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	return limit, offset
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {

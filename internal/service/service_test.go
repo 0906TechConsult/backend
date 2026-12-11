@@ -122,11 +122,36 @@ func TestCreateProjectValidation(t *testing.T) {
 	svc := testAppService(t)
 	ctx := context.Background()
 
-	_, err := svc.CreateProject(ctx, service.ProjectInput{
+	if _, err := svc.CreateProject(ctx, service.ProjectInput{
 		Slug:  "Invalid Slug",
 		Title: "Test",
-	})
-	if err == nil {
-		t.Fatal("expected validation error for invalid project input")
+	}); err == nil {
+		t.Fatal("expected validation error for missing summary")
+	}
+
+	if _, err := svc.CreateProject(ctx, service.ProjectInput{
+		Slug:    "invalid slug!",
+		Title:   "Valid Title",
+		Summary: "Valid summary",
+	}); err == nil {
+		t.Fatal("expected validation error for invalid slug format")
+	}
+
+	if _, err := svc.CreateProject(ctx, service.ProjectInput{
+		Slug:     "valid-slug",
+		Title:    "Valid Title",
+		Summary:  "Valid summary",
+		Outcomes: json.RawMessage(`{bad json`),
+	}); err == nil {
+		t.Fatal("expected validation error for malformed outcomes JSON")
+	}
+}
+
+func TestGetProjectBySlugValidation(t *testing.T) {
+	svc := testAppService(t)
+	ctx := context.Background()
+
+	if _, err := svc.GetProjectBySlug(ctx, "not a valid slug!"); err == nil {
+		t.Fatal("expected validation error for invalid project slug")
 	}
 }

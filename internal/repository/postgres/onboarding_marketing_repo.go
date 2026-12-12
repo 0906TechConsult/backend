@@ -276,6 +276,13 @@ func (s *Store) ListFinancialRecords(ctx context.Context, status string, limit, 
 		offset = 0
 	}
 	status = strings.TrimSpace(status)
+
+	// Automatically transition past-due pending invoices to overdue before querying.
+	_, _ = s.pool.Exec(ctx, `
+		UPDATE financial_records
+		SET status = 'overdue'
+		WHERE status = 'pending' AND due_date < CURRENT_DATE`)
+
 	const q = `
 		SELECT id, invoice_number, client_name, description, currency, amount_cents, status, due_date::text, paid_at, created_at, updated_at
 		FROM financial_records

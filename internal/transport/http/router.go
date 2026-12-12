@@ -93,6 +93,7 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				strict.Delete("/faqs/{id}", h.AdminDeleteFAQ)
 				strict.Get("/subscribers", h.AdminListSubscribers)
 				strict.Get("/onboarding", h.AdminListOnboardings)
+				strict.Post("/onboarding", h.AdminCreateOnboarding)
 				strict.Patch("/onboarding/{id}/status", h.AdminUpdateOnboardingStatus)
 				strict.Get("/onboarding/invites", h.AdminListOnboardingInvites)
 				strict.Post("/onboarding/invites", h.AdminCreateOnboardingInvite)

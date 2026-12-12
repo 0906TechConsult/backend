@@ -44,6 +44,20 @@ func (h *Handler) AdminListOnboardings(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"onboardings": items})
 }
 
+func (h *Handler) AdminCreateOnboarding(w http.ResponseWriter, r *http.Request) {
+	var in service.CreateOnboardingInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	res, err := h.svc.SubmitOnboarding(r.Context(), in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, res)
+}
+
 type updateOnboardingStatusReq struct {
 	Status domain.OnboardingStatus `json:"status"`
 }

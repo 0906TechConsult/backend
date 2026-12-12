@@ -293,3 +293,34 @@ type EmailCampaign struct {
 	SentAt          time.Time `json:"sent_at"`
 	CreatedAt       time.Time `json:"created_at"`
 }
+
+type FinancialStatus string
+
+const (
+	FinancialPaid    FinancialStatus = "paid"
+	FinancialPending FinancialStatus = "pending"
+	FinancialOverdue FinancialStatus = "overdue"
+)
+
+func (s FinancialStatus) Valid() bool {
+	switch s {
+	case FinancialPaid, FinancialPending, FinancialOverdue:
+		return true
+	default:
+		return false
+	}
+}
+
+type FinancialRecord struct {
+	ID            string          `json:"id"`
+	InvoiceNumber string          `json:"invoice_number"`
+	ClientName    string          `json:"client_name"`
+	Description   string          `json:"description"`
+	Currency      string          `json:"currency"`
+	AmountCents   int64           `json:"amount_cents"`
+	Status        FinancialStatus `json:"status"`
+	DueDate       string          `json:"due_date"`
+	PaidAt        *time.Time      `json:"paid_at,omitempty"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+}

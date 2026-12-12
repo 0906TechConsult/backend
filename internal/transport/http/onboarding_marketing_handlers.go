@@ -126,3 +126,47 @@ func (h *Handler) AdminListEmailCampaigns(w http.ResponseWriter, r *http.Request
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"campaigns": items})
 }
+
+func (h *Handler) AdminListFinancials(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parsePagination(r)
+	status := r.URL.Query().Get("status")
+	items, err := h.svc.ListFinancialRecords(r.Context(), status, limit, offset)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"financials": items})
+}
+
+func (h *Handler) AdminCreateFinancial(w http.ResponseWriter, r *http.Request) {
+	var in service.CreateFinancialInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	res, err := h.svc.CreateFinancialRecord(r.Context(), in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, res)
+}
+
+type updateFinancialStatusReq struct {
+	Status domain.FinancialStatus `json:"status"`
+}
+
+func (h *Handler) AdminUpdateFinancialStatus(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req updateFinancialStatusReq
+	if err := decodeJSON(w, r, &req); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	res, err := h.svc.UpdateFinancialStatus(r.Context(), id, req.Status)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, res)
+}

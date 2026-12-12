@@ -257,3 +257,73 @@ func (s *Store) ListEmailCampaigns(ctx context.Context, limit, offset int) ([]do
 	}
 	return items, rows.Err()
 }
+
+func (s *Store) CreateFinancialRecord(ctx context.Context, r *domain.FinancialRecord) error {
+	const q = `
+		INSERT INTO financial_records (invoice_number, client_name, description, currency, amount_cents, status, due_date, paid_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::date, CASE WHEN $6 = 'paid' THEN NOW() ELSE NULL END)
+		RETURNING id, paid_at, created_at, updated_at`
+	return s.pool.QueryRow(ctx, q,
+		r.InvoiceNumber, r.ClientName, r.Description, r.Currency, r.AmountCents, r.Status, r.DueDate,
+	).Scan(&r.ID, &r.PaidAt, &r.CreatedAt, &r.UpdatedAt)
+}
+
+func (s *Store) ListFinancialRecords(ctx context.Context, status string, limit, offset int) ([]domain.FinancialRecord, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	status = strings.TrimSpace(status)
+	const q = `
+		SELECT id, invoice_number, client_name, description, currency, amount_cents, status, due_date::text, paid_at, created_at, updated_at
+		FROM financial_records
+		WHERE ($1 = '' OR status = $1)
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3`
+	rows, err := s.pool.Query(ctx, q, status, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []domain.FinancialRecord
+	for rows.Next() {
+		var rec domain.FinancialRecord
+		if err := rows.Scan(
+			&rec.ID, &rec.InvoiceNumber, &rec.ClientName, &rec.Description,
+			&rec.Currency, &rec.AmountCents, &rec.Status, &rec.DueDate,
+			&rec.PaidAt, &rec.CreatedAt, &rec.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, rec)
+	}
+	if items == nil {
+		items = []domain.FinancialRecord{}
+	}
+	return items, rows.Err()
+}
+
+func (s *Store) UpdateFinancialStatus(ctx context.Context, id string, status domain.FinancialStatus) (*domain.FinancialRecord, error) {
+	const q = `
+		UPDATE financial_records
+		SET status = $2,
+		    paid_at = CASE WHEN $2 = 'paid' THEN COALESCE(paid_at, NOW()) ELSE NULL END
+		WHERE id = $1
+		RETURNING id, invoice_number, client_name, description, currency, amount_cents, status, due_date::text, paid_at, created_at, updated_at`
+	var rec domain.FinancialRecord
+	err := s.pool.QueryRow(ctx, q, id, status).Scan(
+		&rec.ID, &rec.InvoiceNumber, &rec.ClientName, &rec.Description,
+		&rec.Currency, &rec.AmountCents, &rec.Status, &rec.DueDate,
+		&rec.PaidAt, &rec.CreatedAt, &rec.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}

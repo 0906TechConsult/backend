@@ -71,7 +71,7 @@ var campaignEmailTmpl = template.Must(template.New("campaign").Parse(`<!DOCTYPE 
     </tr>
     <tr>
       <td style="padding:18px 28px;border-top:1px solid #e4e4e0;font-size:12px;color:#6b7280;">
-        Sent by 0906 Technologies • Lagos State, Nigeria • peter4tech@gmail.com
+        Sent by 0906 Technologies • Lagos State, Nigeria • hello@0906tech.com
       </td>
     </tr>
   </table>
@@ -297,4 +297,79 @@ func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput
 
 func (s *AppService) ListEmailCampaigns(ctx context.Context, limit, offset int) ([]domain.EmailCampaign, error) {
 	return s.store.ListEmailCampaigns(ctx, limit, offset)
+}
+
+type CreateFinancialInput struct {
+	ClientName  string                 `json:"client_name"`
+	Description string                 `json:"description"`
+	Currency    string                 `json:"currency"`
+	AmountCents int64                  `json:"amount_cents"`
+	Status      domain.FinancialStatus `json:"status"`
+	DueDate     string                 `json:"due_date"`
+}
+
+func (s *AppService) CreateFinancialRecord(ctx context.Context, in CreateFinancialInput) (*domain.FinancialRecord, error) {
+	fields := make(map[string]string)
+
+	in.ClientName = strings.TrimSpace(in.ClientName)
+	in.Description = strings.TrimSpace(in.Description)
+	in.Currency = strings.ToUpper(strings.TrimSpace(in.Currency))
+	in.DueDate = strings.TrimSpace(in.DueDate)
+
+	if len(in.ClientName) < 2 {
+		fields["client_name"] = "must be at least 2 characters"
+	}
+	if len(in.Description) < 3 {
+		fields["description"] = "must be at least 3 characters"
+	}
+	switch in.Currency {
+	case "NGN", "USD", "GBP", "EUR":
+	case "":
+		in.Currency = "NGN"
+	default:
+		fields["currency"] = "must be NGN, USD, GBP, or EUR"
+	}
+	if in.AmountCents <= 0 {
+		fields["amount_cents"] = "must be greater than zero"
+	}
+	if in.Status == "" {
+		in.Status = domain.FinancialPending
+	} else if !in.Status.Valid() {
+		fields["status"] = "must be paid, pending, or overdue"
+	}
+	if _, err := time.Parse("2006-01-02", in.DueDate); err != nil {
+		fields["due_date"] = "must be YYYY-MM-DD"
+	}
+	if len(fields) > 0 {
+		return nil, domain.NewValidationError("invalid financial record payload", fields)
+	}
+
+	invNum := "INV-" + strings.ToUpper(uuid.NewString()[:8])
+	rec := &domain.FinancialRecord{
+		InvoiceNumber: invNum,
+		ClientName:    in.ClientName,
+		Description:   in.Description,
+		Currency:      in.Currency,
+		AmountCents:   in.AmountCents,
+		Status:        in.Status,
+		DueDate:       in.DueDate,
+	}
+	if err := s.store.CreateFinancialRecord(ctx, rec); err != nil {
+		return nil, err
+	}
+	return rec, nil
+}
+
+func (s *AppService) ListFinancialRecords(ctx context.Context, status string, limit, offset int) ([]domain.FinancialRecord, error) {
+	return s.store.ListFinancialRecords(ctx, status, limit, offset)
+}
+
+func (s *AppService) UpdateFinancialStatus(ctx context.Context, id string, status domain.FinancialStatus) (*domain.FinancialRecord, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, domain.NewValidationError("invalid financial record id", map[string]string{"id": "must be a valid UUID"})
+	}
+	if !status.Valid() {
+		return nil, domain.NewValidationError("invalid status", map[string]string{"status": "must be paid, pending, or overdue"})
+	}
+	return s.store.UpdateFinancialStatus(ctx, id, status)
 }

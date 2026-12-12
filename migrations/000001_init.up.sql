@@ -341,3 +341,24 @@ CREATE TABLE IF NOT EXISTS email_campaigns (
 );
 
 CREATE INDEX IF NOT EXISTS idx_email_campaigns_created ON email_campaigns (created_at DESC);
+
+-- 15. Financials, Invoices & Revenue Tracking
+CREATE TABLE IF NOT EXISTS financial_records (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    invoice_number TEXT NOT NULL UNIQUE,
+    client_name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'NGN' CHECK (currency IN ('NGN', 'USD', 'GBP', 'EUR')),
+    amount_cents BIGINT NOT NULL CHECK (amount_cents >= 0),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('paid', 'pending', 'overdue')),
+    due_date DATE NOT NULL,
+    paid_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_financial_records_status_due ON financial_records (status, due_date DESC);
+
+CREATE TRIGGER trg_financial_records_updated_at
+    BEFORE UPDATE ON financial_records
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();

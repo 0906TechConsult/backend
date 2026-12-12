@@ -304,7 +304,7 @@ func (s *AppService) DeleteService(ctx context.Context, id string) error {
 // PresignUpload issues a short-lived S3 presigned PUT URL and records a pending attachment.
 func (s *AppService) PresignUpload(ctx context.Context, filename, contentType string, sizeBytes int64) (*PresignUploadResult, error) {
 	if s.s3 == nil {
-		return nil, domain.ErrInternal
+		return nil, domain.NewServiceUnavailableError("UPLOADS_UNAVAILABLE", "file upload storage is not configured")
 	}
 	res, err := s.s3.PresignPut(ctx, filename, contentType, sizeBytes)
 	if err != nil {

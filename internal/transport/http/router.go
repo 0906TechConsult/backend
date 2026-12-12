@@ -3,17 +3,21 @@ package httptransport
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/0906TechConsult/backend/internal/config"
 	"github.com/0906TechConsult/backend/internal/domain"
 	"github.com/0906TechConsult/backend/internal/repository/redis"
 	"github.com/go-chi/chi/v5"
+	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 )
 
 // NewRouter wires all middleware, public endpoints, and RBAC-protected admin routes.
 func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logger) http.Handler {
 	r := chi.NewRouter()
 
+	r.Use(chiMiddleware.CleanPath)
+	r.Use(chiMiddleware.Timeout(30 * time.Second))
 	r.Use(RequestIDMiddleware)
 	r.Use(RecoverMiddleware(log))
 	r.Use(SecurityHeadersMiddleware(cfg.App.IsProd()))
@@ -99,6 +103,9 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				strict.Post("/onboarding/invites", h.AdminCreateOnboardingInvite)
 				strict.Get("/campaigns", h.AdminListEmailCampaigns)
 				strict.Post("/campaigns/send", h.AdminSendEmailCampaign)
+				strict.Get("/financials", h.AdminListFinancials)
+				strict.Post("/financials", h.AdminCreateFinancial)
+				strict.Patch("/financials/{id}/status", h.AdminUpdateFinancialStatus)
 			})
 		})
 	})

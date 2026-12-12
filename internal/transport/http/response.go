@@ -90,6 +90,8 @@ func statusFromSentinel(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, domain.ErrRateLimited):
 		return http.StatusTooManyRequests
+	case errors.Is(err, domain.ErrServiceUnavailable):
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}

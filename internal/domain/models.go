@@ -227,3 +227,100 @@ type EmailBranding struct {
 	UnsubscribeURL    string            `json:"unsubscribe_url"`
 	SocialLinks       map[string]string `json:"social_links"`
 }
+
+type OnboardingStatus string
+
+const (
+	OnboardingPending   OnboardingStatus = "pending"
+	OnboardingReviewing OnboardingStatus = "reviewing"
+	OnboardingActive    OnboardingStatus = "active"
+	OnboardingCompleted OnboardingStatus = "completed"
+)
+
+func (s OnboardingStatus) Valid() bool {
+	switch s {
+	case OnboardingPending, OnboardingReviewing, OnboardingActive, OnboardingCompleted:
+		return true
+	default:
+		return false
+	}
+}
+
+type OnboardingInvite struct {
+	ID           string          `json:"id"`
+	Token        string          `json:"token"`
+	CompanyName  string          `json:"company_name,omitempty"`
+	ContactEmail string          `json:"contact_email,omitempty"`
+	PresetScope  json.RawMessage `json:"preset_scope"`
+	Notes        string          `json:"notes,omitempty"`
+	ExpiresAt    time.Time       `json:"expires_at"`
+	UsedAt       *time.Time      `json:"used_at,omitempty"`
+	CreatedBy    *string         `json:"created_by,omitempty"`
+	CreatedAt    time.Time       `json:"created_at"`
+}
+
+type ClientOnboarding struct {
+	ID             string           `json:"id"`
+	InviteToken    string           `json:"invite_token,omitempty"`
+	CompanyName    string           `json:"company_name"`
+	Industry       string           `json:"industry,omitempty"`
+	Website        string           `json:"website,omitempty"`
+	ContactName    string           `json:"contact_name"`
+	ContactEmail   string           `json:"contact_email"`
+	ContactPhone   string           `json:"contact_phone,omitempty"`
+	Location       string           `json:"location,omitempty"`
+	ProjectScope   json.RawMessage  `json:"project_scope"`
+	Goals          string           `json:"goals,omitempty"`
+	Timeline       string           `json:"timeline,omitempty"`
+	BudgetTier     string           `json:"budget_tier,omitempty"`
+	MarketingOptIn bool             `json:"marketing_opt_in"`
+	Status         OnboardingStatus `json:"status"`
+	CreatedAt      time.Time        `json:"created_at"`
+	UpdatedAt      time.Time        `json:"updated_at"`
+}
+
+type EmailCampaign struct {
+	ID              string    `json:"id"`
+	Subject         string    `json:"subject"`
+	AudienceSegment string    `json:"audience_segment"`
+	Headline        string    `json:"headline"`
+	BodyHTML        string    `json:"body_html"`
+	CTALabel        string    `json:"cta_label,omitempty"`
+	CTAURL          string    `json:"cta_url,omitempty"`
+	RecipientCount  int       `json:"recipient_count"`
+	Status          string    `json:"status"`
+	SentBy          *string   `json:"sent_by,omitempty"`
+	SentAt          time.Time `json:"sent_at"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+type FinancialStatus string
+
+const (
+	FinancialPaid    FinancialStatus = "paid"
+	FinancialPending FinancialStatus = "pending"
+	FinancialOverdue FinancialStatus = "overdue"
+)
+
+func (s FinancialStatus) Valid() bool {
+	switch s {
+	case FinancialPaid, FinancialPending, FinancialOverdue:
+		return true
+	default:
+		return false
+	}
+}
+
+type FinancialRecord struct {
+	ID            string          `json:"id"`
+	InvoiceNumber string          `json:"invoice_number"`
+	ClientName    string          `json:"client_name"`
+	Description   string          `json:"description"`
+	Currency      string          `json:"currency"`
+	AmountCents   int64           `json:"amount_cents"`
+	Status        FinancialStatus `json:"status"`
+	DueDate       string          `json:"due_date"`
+	PaidAt        *time.Time      `json:"paid_at,omitempty"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+}

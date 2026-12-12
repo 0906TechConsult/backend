@@ -273,9 +273,7 @@ func (h *Handler) AdminDeleteService(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) AdminListUsers(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	offset, _ := strconv.Atoi(q.Get("offset"))
+	limit, offset := parsePagination(r)
 	users, err := h.svc.ListUsers(r.Context(), limit, offset)
 	if err != nil {
 		WriteError(w, r, h.log, err)

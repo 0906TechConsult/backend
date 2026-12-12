@@ -199,7 +199,7 @@ func (h *Handler) AdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, h.log, err)
 		return
 	}
-	u, err := h.svc.UpdateUserStatusAndRole(r.Context(), id, service.RoleFromString(req.Role), req.IsActive)
+	u, err := h.svc.UpdateUserStatusAndRole(r.Context(), observability.ActorIDFromContext(r.Context()), id, service.RoleFromString(req.Role), req.IsActive)
 	if err != nil {
 		WriteError(w, r, h.log, err)
 		return

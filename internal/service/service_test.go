@@ -155,3 +155,34 @@ func TestGetProjectBySlugValidation(t *testing.T) {
 		t.Fatal("expected validation error for invalid project slug")
 	}
 }
+
+func TestOnboardingAndCampaignValidation(t *testing.T) {
+	svc := testAppService(t)
+	ctx := context.Background()
+
+	if _, err := svc.SubmitOnboarding(ctx, service.CreateOnboardingInput{
+		CompanyName:  "A",
+		ContactName:  "P",
+		ContactEmail: "bad-email",
+	}); err == nil {
+		t.Fatal("expected validation error for invalid onboarding input")
+	}
+
+	if _, err := svc.ResolveOnboardingInvite(ctx, "short"); err == nil {
+		t.Fatal("expected validation error for short invite token")
+	}
+
+	if _, err := svc.UpdateOnboardingStatus(ctx, "bad-uuid", domain.OnboardingActive); err == nil {
+		t.Fatal("expected validation error for invalid onboarding uuid")
+	}
+
+	if _, err := svc.SendEmailCampaign(ctx, service.SendCampaignInput{
+		Subject:         "Hi",
+		AudienceSegment: "invalid-segment",
+		Headline:        "H",
+		Body:            "short",
+		CTAURL:          "ftp://bad-url",
+	}, ""); err == nil {
+		t.Fatal("expected validation error for invalid campaign input")
+	}
+}

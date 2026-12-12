@@ -1,0 +1,114 @@
+package httptransport
+
+import (
+	"net/http"
+
+	"github.com/0906TechConsult/backend/internal/domain"
+	"github.com/0906TechConsult/backend/internal/observability"
+	"github.com/0906TechConsult/backend/internal/service"
+	"github.com/go-chi/chi/v5"
+)
+
+func (h *Handler) SubmitOnboarding(w http.ResponseWriter, r *http.Request) {
+	var in service.CreateOnboardingInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	res, err := h.svc.SubmitOnboarding(r.Context(), in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, res)
+}
+
+func (h *Handler) ResolveOnboardingInvite(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	inv, err := h.svc.ResolveOnboardingInvite(r.Context(), token)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, inv)
+}
+
+func (h *Handler) AdminListOnboardings(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parsePagination(r)
+	status := r.URL.Query().Get("status")
+	items, err := h.svc.ListClientOnboardings(r.Context(), status, limit, offset)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"onboardings": items})
+}
+
+type updateOnboardingStatusReq struct {
+	Status domain.OnboardingStatus `json:"status"`
+}
+
+func (h *Handler) AdminUpdateOnboardingStatus(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req updateOnboardingStatusReq
+	if err := decodeJSON(w, r, &req); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	res, err := h.svc.UpdateOnboardingStatus(r.Context(), id, req.Status)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) AdminCreateOnboardingInvite(w http.ResponseWriter, r *http.Request) {
+	var in service.CreateInviteInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	actorID := observability.ActorIDFromContext(r.Context())
+	inv, err := h.svc.CreateOnboardingInvite(r.Context(), in, actorID)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, inv)
+}
+
+func (h *Handler) AdminListOnboardingInvites(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parsePagination(r)
+	items, err := h.svc.ListOnboardingInvites(r.Context(), limit, offset)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"invites": items})
+}
+
+func (h *Handler) AdminSendEmailCampaign(w http.ResponseWriter, r *http.Request) {
+	var in service.SendCampaignInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	actorID := observability.ActorIDFromContext(r.Context())
+	res, err := h.svc.SendEmailCampaign(r.Context(), in, actorID)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, res)
+}
+
+func (h *Handler) AdminListEmailCampaigns(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parsePagination(r)
+	items, err := h.svc.ListEmailCampaigns(r.Context(), limit, offset)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"campaigns": items})
+}

@@ -33,11 +33,14 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 		v1.Get("/team", h.ListTeam)
 		v1.Get("/faqs", h.ListFAQs)
 
-		// Public investor / founder / enterprise outreach & subscriptions (rate limited)
+		// Public investor / founder / enterprise outreach & onboarding (rate limited)
 		v1.With(RateLimitMiddleware(rdb, log, "inquiry", cfg.Rate.InquiryRPM)).
 			Post("/inquiries", h.SubmitInquiry)
 		v1.With(RateLimitMiddleware(rdb, log, "subscribe", cfg.Rate.InquiryRPM)).
 			Post("/subscribers", h.Subscribe)
+		v1.With(RateLimitMiddleware(rdb, log, "onboarding", cfg.Rate.InquiryRPM)).
+			Post("/onboarding", h.SubmitOnboarding)
+		v1.Get("/onboarding/invites/{token}", h.ResolveOnboardingInvite)
 
 		// Presigned S3 upload (rate limited)
 		v1.With(RateLimitMiddleware(rdb, log, "upload", cfg.Rate.InquiryRPM)).
@@ -89,6 +92,12 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				strict.Patch("/faqs/{id}", h.AdminUpdateFAQ)
 				strict.Delete("/faqs/{id}", h.AdminDeleteFAQ)
 				strict.Get("/subscribers", h.AdminListSubscribers)
+				strict.Get("/onboarding", h.AdminListOnboardings)
+				strict.Patch("/onboarding/{id}/status", h.AdminUpdateOnboardingStatus)
+				strict.Get("/onboarding/invites", h.AdminListOnboardingInvites)
+				strict.Post("/onboarding/invites", h.AdminCreateOnboardingInvite)
+				strict.Get("/campaigns", h.AdminListEmailCampaigns)
+				strict.Post("/campaigns/send", h.AdminSendEmailCampaign)
 			})
 		})
 	})

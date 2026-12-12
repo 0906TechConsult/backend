@@ -1,0 +1,259 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/0906TechConsult/backend/internal/domain"
+	"github.com/jackc/pgx/v5"
+)
+
+func (s *Store) CreateOnboardingInvite(ctx context.Context, inv *domain.OnboardingInvite) error {
+	if len(inv.PresetScope) == 0 {
+		inv.PresetScope = json.RawMessage(`[]`)
+	}
+	const q = `
+		INSERT INTO onboarding_invites (token, company_name, contact_email, preset_scope, notes, expires_at, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id, created_at`
+	return s.pool.QueryRow(ctx, q,
+		inv.Token, inv.CompanyName, inv.ContactEmail, inv.PresetScope, inv.Notes, inv.ExpiresAt, inv.CreatedBy,
+	).Scan(&inv.ID, &inv.CreatedAt)
+}
+
+func (s *Store) ListOnboardingInvites(ctx context.Context, limit, offset int) ([]domain.OnboardingInvite, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	const q = `
+		SELECT id, token, company_name, contact_email, preset_scope, notes, expires_at, used_at, created_by, created_at
+		FROM onboarding_invites
+		ORDER BY created_at DESC
+		LIMIT $1 OFFSET $2`
+	rows, err := s.pool.Query(ctx, q, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []domain.OnboardingInvite
+	for rows.Next() {
+		var inv domain.OnboardingInvite
+		if err := rows.Scan(
+			&inv.ID, &inv.Token, &inv.CompanyName, &inv.ContactEmail,
+			&inv.PresetScope, &inv.Notes, &inv.ExpiresAt, &inv.UsedAt, &inv.CreatedBy, &inv.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, inv)
+	}
+	if items == nil {
+		items = []domain.OnboardingInvite{}
+	}
+	return items, rows.Err()
+}
+
+func (s *Store) GetOnboardingInviteByToken(ctx context.Context, token string) (*domain.OnboardingInvite, error) {
+	const q = `
+		SELECT id, token, company_name, contact_email, preset_scope, notes, expires_at, used_at, created_by, created_at
+		FROM onboarding_invites
+		WHERE token = $1`
+	var inv domain.OnboardingInvite
+	err := s.pool.QueryRow(ctx, q, token).Scan(
+		&inv.ID, &inv.Token, &inv.CompanyName, &inv.ContactEmail,
+		&inv.PresetScope, &inv.Notes, &inv.ExpiresAt, &inv.UsedAt, &inv.CreatedBy, &inv.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &inv, nil
+}
+
+func (s *Store) CreateClientOnboarding(ctx context.Context, ob *domain.ClientOnboarding) error {
+	if len(ob.ProjectScope) == 0 {
+		ob.ProjectScope = json.RawMessage(`[]`)
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	const q = `
+		INSERT INTO client_onboardings (
+			invite_token, company_name, industry, website, contact_name, contact_email,
+			contact_phone, location, project_scope, goals, timeline, budget_tier, marketing_opt_in, status
+		)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+		RETURNING id, created_at, updated_at`
+	if err := tx.QueryRow(ctx, q,
+		ob.InviteToken, ob.CompanyName, ob.Industry, ob.Website, ob.ContactName, ob.ContactEmail,
+		ob.ContactPhone, ob.Location, ob.ProjectScope, ob.Goals, ob.Timeline, ob.BudgetTier,
+		ob.MarketingOptIn, ob.Status,
+	).Scan(&ob.ID, &ob.CreatedAt, &ob.UpdatedAt); err != nil {
+		return fmt.Errorf("insert client_onboarding: %w", err)
+	}
+
+	if ob.InviteToken != "" {
+		if _, err := tx.Exec(ctx,
+			`UPDATE onboarding_invites SET used_at = NOW() WHERE token = $1 AND used_at IS NULL`,
+			ob.InviteToken,
+		); err != nil {
+			return fmt.Errorf("mark invite used: %w", err)
+		}
+	}
+
+	return tx.Commit(ctx)
+}
+
+func (s *Store) ListClientOnboardings(ctx context.Context, status string, limit, offset int) ([]domain.ClientOnboarding, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	status = strings.TrimSpace(status)
+
+	const q = `
+		SELECT id, invite_token, company_name, industry, website, contact_name, contact_email,
+		       contact_phone, location, project_scope, goals, timeline, budget_tier,
+		       marketing_opt_in, status, created_at, updated_at
+		FROM client_onboardings
+		WHERE ($1 = '' OR status = $1)
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3`
+	rows, err := s.pool.Query(ctx, q, status, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []domain.ClientOnboarding
+	for rows.Next() {
+		var ob domain.ClientOnboarding
+		if err := rows.Scan(
+			&ob.ID, &ob.InviteToken, &ob.CompanyName, &ob.Industry, &ob.Website,
+			&ob.ContactName, &ob.ContactEmail, &ob.ContactPhone, &ob.Location,
+			&ob.ProjectScope, &ob.Goals, &ob.Timeline, &ob.BudgetTier,
+			&ob.MarketingOptIn, &ob.Status, &ob.CreatedAt, &ob.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, ob)
+	}
+	if items == nil {
+		items = []domain.ClientOnboarding{}
+	}
+	return items, rows.Err()
+}
+
+func (s *Store) UpdateOnboardingStatus(ctx context.Context, id string, status domain.OnboardingStatus) (*domain.ClientOnboarding, error) {
+	const q = `
+		UPDATE client_onboardings
+		SET status = $2
+		WHERE id = $1
+		RETURNING id, invite_token, company_name, industry, website, contact_name, contact_email,
+		          contact_phone, location, project_scope, goals, timeline, budget_tier,
+		          marketing_opt_in, status, created_at, updated_at`
+	var ob domain.ClientOnboarding
+	err := s.pool.QueryRow(ctx, q, id, status).Scan(
+		&ob.ID, &ob.InviteToken, &ob.CompanyName, &ob.Industry, &ob.Website,
+		&ob.ContactName, &ob.ContactEmail, &ob.ContactPhone, &ob.Location,
+		&ob.ProjectScope, &ob.Goals, &ob.Timeline, &ob.BudgetTier,
+		&ob.MarketingOptIn, &ob.Status, &ob.CreatedAt, &ob.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ob, nil
+}
+
+func (s *Store) ListMarketingRecipients(ctx context.Context, segment string) ([]string, error) {
+	segment = strings.ToLower(strings.TrimSpace(segment))
+	const q = `
+		SELECT DISTINCT LOWER(email) AS email
+		FROM (
+			SELECT email FROM subscribers
+			WHERE status = 'active' AND ($1 = 'all' OR subscriber_type = $1)
+			UNION ALL
+			SELECT contact_email AS email FROM client_onboardings
+			WHERE marketing_opt_in = TRUE AND ($1 = 'all' OR $1 = 'enterprise')
+		) AS audience
+		ORDER BY email ASC`
+	rows, err := s.pool.Query(ctx, q, segment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var emails []string
+	for rows.Next() {
+		var e string
+		if err := rows.Scan(&e); err != nil {
+			return nil, err
+		}
+		emails = append(emails, e)
+	}
+	return emails, rows.Err()
+}
+
+func (s *Store) CreateEmailCampaign(ctx context.Context, c *domain.EmailCampaign) error {
+	const q = `
+		INSERT INTO email_campaigns (subject, audience_segment, headline, body_html, cta_label, cta_url, recipient_count, status, sent_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		RETURNING id, sent_at, created_at`
+	return s.pool.QueryRow(ctx, q,
+		c.Subject, c.AudienceSegment, c.Headline, c.BodyHTML, c.CTALabel, c.CTAURL,
+		c.RecipientCount, c.Status, c.SentBy,
+	).Scan(&c.ID, &c.SentAt, &c.CreatedAt)
+}
+
+func (s *Store) ListEmailCampaigns(ctx context.Context, limit, offset int) ([]domain.EmailCampaign, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	const q = `
+		SELECT id, subject, audience_segment, headline, body_html, cta_label, cta_url,
+		       recipient_count, status, sent_by, sent_at, created_at
+		FROM email_campaigns
+		ORDER BY created_at DESC
+		LIMIT $1 OFFSET $2`
+	rows, err := s.pool.Query(ctx, q, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []domain.EmailCampaign
+	for rows.Next() {
+		var c domain.EmailCampaign
+		if err := rows.Scan(
+			&c.ID, &c.Subject, &c.AudienceSegment, &c.Headline, &c.BodyHTML,
+			&c.CTALabel, &c.CTAURL, &c.RecipientCount, &c.Status, &c.SentBy,
+			&c.SentAt, &c.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, c)
+	}
+	if items == nil {
+		items = []domain.EmailCampaign{}
+	}
+	return items, rows.Err()
+}

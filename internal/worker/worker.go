@@ -18,6 +18,7 @@ import (
 	"github.com/hibiken/asynq"
 )
 
+// Background Asynq task identifiers.
 const (
 	TaskSendInquiryEmails     = "email:inquiry_submitted"
 	TaskSendCampaignEmails    = "email:campaign_send"
@@ -35,6 +36,7 @@ type Runner struct {
 	log    *slog.Logger
 }
 
+// NewRunner constructs a background Runner for Asynq tasks, outbox relay, and scheduled maintenance.
 func NewRunner(cfg *config.Config, store *postgres.Store, m mailer.Mailer, s3Client *s3.Client, log *slog.Logger) *Runner {
 	redisOpt := asynq.RedisClientOpt{
 		Addr:     cfg.Redis.Addr,

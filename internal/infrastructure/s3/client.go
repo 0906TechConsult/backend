@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// MaxUploadBytes caps presigned attachment uploads at 25 MiB.
 const MaxUploadBytes int64 = 25 * 1024 * 1024 // 25 MiB
 
 var allowedContentTypes = map[string]struct{}{

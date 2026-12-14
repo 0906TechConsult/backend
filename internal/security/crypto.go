@@ -1,3 +1,4 @@
+// Package security provides Argon2id password hashing, HS256 JWT signing/verification, and AES-GCM encryption.
 package security
 
 import (

@@ -25,6 +25,7 @@ type statusRecorder struct {
 	wroteHeader bool
 }
 
+// WriteHeader captures the HTTP status code and attaches X-Response-Time.
 func (r *statusRecorder) WriteHeader(code int) {
 	if !r.wroteHeader {
 		r.wroteHeader = true
@@ -34,6 +35,7 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
+// Write ensures status 200 and X-Response-Time are written before the response body.
 func (r *statusRecorder) Write(b []byte) (int, error) {
 	if !r.wroteHeader {
 		r.WriteHeader(http.StatusOK)

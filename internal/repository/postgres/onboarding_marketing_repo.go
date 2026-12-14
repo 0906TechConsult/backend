@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// CreateOnboardingInvite inserts a new client onboarding invite token.
 func (s *Store) CreateOnboardingInvite(ctx context.Context, inv *domain.OnboardingInvite) error {
 	if len(inv.PresetScope) == 0 {
 		inv.PresetScope = json.RawMessage(`[]`)
@@ -24,6 +25,7 @@ func (s *Store) CreateOnboardingInvite(ctx context.Context, inv *domain.Onboardi
 	).Scan(&inv.ID, &inv.CreatedAt)
 }
 
+// ListOnboardingInvites returns paginated onboarding invites.
 func (s *Store) ListOnboardingInvites(ctx context.Context, limit, offset int) ([]domain.OnboardingInvite, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -59,6 +61,7 @@ func (s *Store) ListOnboardingInvites(ctx context.Context, limit, offset int) ([
 	return items, rows.Err()
 }
 
+// GetOnboardingInviteByToken looks up an onboarding invite by its token.
 func (s *Store) GetOnboardingInviteByToken(ctx context.Context, token string) (*domain.OnboardingInvite, error) {
 	const q = `
 		SELECT id, token, company_name, contact_email, preset_scope, notes, expires_at, used_at, created_by, created_at
@@ -78,6 +81,7 @@ func (s *Store) GetOnboardingInviteByToken(ctx context.Context, token string) (*
 	return &inv, nil
 }
 
+// CreateClientOnboarding inserts a client onboarding registration and marks any invite token used.
 func (s *Store) CreateClientOnboarding(ctx context.Context, ob *domain.ClientOnboarding) error {
 	if len(ob.ProjectScope) == 0 {
 		ob.ProjectScope = json.RawMessage(`[]`)
@@ -115,6 +119,7 @@ func (s *Store) CreateClientOnboarding(ctx context.Context, ob *domain.ClientOnb
 	return tx.Commit(ctx)
 }
 
+// ListClientOnboardings returns paginated client onboarding registrations filtered by status.
 func (s *Store) ListClientOnboardings(ctx context.Context, status string, limit, offset int) ([]domain.ClientOnboarding, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -157,6 +162,7 @@ func (s *Store) ListClientOnboardings(ctx context.Context, status string, limit,
 	return items, rows.Err()
 }
 
+// UpdateOnboardingStatus updates a client onboarding status.
 func (s *Store) UpdateOnboardingStatus(ctx context.Context, id string, status domain.OnboardingStatus) (*domain.ClientOnboarding, error) {
 	const q = `
 		UPDATE client_onboardings
@@ -181,6 +187,7 @@ func (s *Store) UpdateOnboardingStatus(ctx context.Context, id string, status do
 	return &ob, nil
 }
 
+// ListMarketingRecipients returns distinct active emails matching the target audience segment.
 func (s *Store) ListMarketingRecipients(ctx context.Context, segment string) ([]string, error) {
 	segment = strings.ToLower(strings.TrimSpace(segment))
 	const q = `
@@ -210,6 +217,7 @@ func (s *Store) ListMarketingRecipients(ctx context.Context, segment string) ([]
 	return emails, rows.Err()
 }
 
+// CreateEmailCampaign inserts an email campaign record.
 func (s *Store) CreateEmailCampaign(ctx context.Context, c *domain.EmailCampaign) error {
 	const q = `
 		INSERT INTO email_campaigns (subject, audience_segment, headline, body_html, cta_label, cta_url, recipient_count, status, sent_by)
@@ -291,6 +299,7 @@ func (s *Store) RecordAuditLog(ctx context.Context, actorID, action, resourceTyp
 	return err
 }
 
+// ListEmailCampaigns returns paginated email campaigns ordered by creation time.
 func (s *Store) ListEmailCampaigns(ctx context.Context, limit, offset int) ([]domain.EmailCampaign, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -328,6 +337,7 @@ func (s *Store) ListEmailCampaigns(ctx context.Context, limit, offset int) ([]do
 	return items, rows.Err()
 }
 
+// CreateFinancialRecord inserts a new invoice or financial record.
 func (s *Store) CreateFinancialRecord(ctx context.Context, r *domain.FinancialRecord) error {
 	const q = `
 		INSERT INTO financial_records (invoice_number, client_name, description, currency, amount_cents, status, due_date, paid_at)
@@ -350,6 +360,7 @@ func (s *Store) MarkOverdueFinancialRecords(ctx context.Context) (int64, error) 
 	return tag.RowsAffected(), nil
 }
 
+// ListFinancialRecords returns paginated financial records filtered by status.
 func (s *Store) ListFinancialRecords(ctx context.Context, status string, limit, offset int) ([]domain.FinancialRecord, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -389,6 +400,7 @@ func (s *Store) ListFinancialRecords(ctx context.Context, status string, limit, 
 	return items, rows.Err()
 }
 
+// UpdateFinancialStatus updates an invoice status and sets paid_at when marked paid.
 func (s *Store) UpdateFinancialStatus(ctx context.Context, id string, status domain.FinancialStatus) (*domain.FinancialRecord, error) {
 	const q = `
 		UPDATE financial_records

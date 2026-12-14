@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// PublicBootstrap returns aggregated public CMS content.
 func (h *Handler) PublicBootstrap(w http.ResponseWriter, r *http.Request) {
 	data, err := h.svc.GetPublicBootstrap(r.Context())
 	if err != nil {
@@ -18,6 +19,7 @@ func (h *Handler) PublicBootstrap(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, data)
 }
 
+// ListProjects returns published case studies.
 func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListProjects(r.Context())
 	if err != nil {
@@ -27,6 +29,7 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"projects": items})
 }
 
+// GetProjectBySlug returns a published case study by slug.
 func (h *Handler) GetProjectBySlug(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	item, err := h.svc.GetProjectBySlug(r.Context(), slug)
@@ -37,6 +40,7 @@ func (h *Handler) GetProjectBySlug(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, item)
 }
 
+// ListTeam returns published team members.
 func (h *Handler) ListTeam(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListTeam(r.Context())
 	if err != nil {
@@ -46,6 +50,7 @@ func (h *Handler) ListTeam(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"team": items})
 }
 
+// ListFAQs returns published FAQs.
 func (h *Handler) ListFAQs(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListFAQs(r.Context())
 	if err != nil {
@@ -60,6 +65,7 @@ type subscribeRequest struct {
 	SubscriberType string `json:"subscriber_type"`
 }
 
+// Subscribe registers a newsletter or investor update subscriber.
 func (h *Handler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	var req subscribeRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -74,6 +80,7 @@ func (h *Handler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, sub)
 }
 
+// AdminUpsertSiteSetting creates or updates a site setting by key.
 func (h *Handler) AdminUpsertSiteSetting(w http.ResponseWriter, r *http.Request) {
 	key := chi.URLParam(r, "key")
 	var value json.RawMessage
@@ -89,6 +96,7 @@ func (h *Handler) AdminUpsertSiteSetting(w http.ResponseWriter, r *http.Request)
 	WriteJSON(w, http.StatusOK, res)
 }
 
+// AdminCreateProject creates a new case study project.
 func (h *Handler) AdminCreateProject(w http.ResponseWriter, r *http.Request) {
 	var in service.ProjectInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -103,6 +111,7 @@ func (h *Handler) AdminCreateProject(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, res)
 }
 
+// AdminDeleteProject deletes a case study project.
 func (h *Handler) AdminDeleteProject(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := h.svc.DeleteProject(r.Context(), id); err != nil {
@@ -112,6 +121,7 @@ func (h *Handler) AdminDeleteProject(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
+// AdminCreateTeamMember creates a team member profile.
 func (h *Handler) AdminCreateTeamMember(w http.ResponseWriter, r *http.Request) {
 	var in service.TeamMemberInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -126,6 +136,7 @@ func (h *Handler) AdminCreateTeamMember(w http.ResponseWriter, r *http.Request) 
 	WriteJSON(w, http.StatusCreated, res)
 }
 
+// AdminDeleteTeamMember deletes a team member profile.
 func (h *Handler) AdminDeleteTeamMember(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := h.svc.DeleteTeamMember(r.Context(), id); err != nil {
@@ -135,6 +146,7 @@ func (h *Handler) AdminDeleteTeamMember(w http.ResponseWriter, r *http.Request) 
 	WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
+// AdminCreateFAQ creates an FAQ item.
 func (h *Handler) AdminCreateFAQ(w http.ResponseWriter, r *http.Request) {
 	var in service.FAQInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -149,6 +161,7 @@ func (h *Handler) AdminCreateFAQ(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, res)
 }
 
+// AdminDeleteFAQ deletes an FAQ item.
 func (h *Handler) AdminDeleteFAQ(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := h.svc.DeleteFAQ(r.Context(), id); err != nil {
@@ -158,6 +171,7 @@ func (h *Handler) AdminDeleteFAQ(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
+// AdminListSubscribers returns paginated subscribers.
 func (h *Handler) AdminListSubscribers(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
 	items, err := h.svc.ListSubscribers(r.Context(), limit, offset)
@@ -172,6 +186,7 @@ type assignInquiryRequest struct {
 	AssignedTo string `json:"assigned_to"`
 }
 
+// AdminAssignInquiry assigns an inquiry to a staff or partner user.
 func (h *Handler) AdminAssignInquiry(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var req assignInquiryRequest
@@ -192,6 +207,7 @@ type updateUserRequest struct {
 	IsActive bool   `json:"is_active"`
 }
 
+// AdminUpdateUser updates a user's RBAC role and active state.
 func (h *Handler) AdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var req updateUserRequest
@@ -207,6 +223,7 @@ func (h *Handler) AdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, u)
 }
 
+// AdminListProjects returns all projects (published and draft).
 func (h *Handler) AdminListProjects(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListAllProjects(r.Context())
 	if err != nil {
@@ -216,6 +233,7 @@ func (h *Handler) AdminListProjects(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"projects": items})
 }
 
+// AdminUpdateProject updates a case study project.
 func (h *Handler) AdminUpdateProject(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var in service.ProjectInput
@@ -231,6 +249,7 @@ func (h *Handler) AdminUpdateProject(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, res)
 }
 
+// AdminListTeam returns all team members (published and draft).
 func (h *Handler) AdminListTeam(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListAllTeam(r.Context())
 	if err != nil {
@@ -240,6 +259,7 @@ func (h *Handler) AdminListTeam(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"team": items})
 }
 
+// AdminUpdateTeamMember updates a team member profile.
 func (h *Handler) AdminUpdateTeamMember(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var in service.TeamMemberInput
@@ -255,6 +275,7 @@ func (h *Handler) AdminUpdateTeamMember(w http.ResponseWriter, r *http.Request) 
 	WriteJSON(w, http.StatusOK, res)
 }
 
+// AdminListFAQs returns all FAQ items (published and draft).
 func (h *Handler) AdminListFAQs(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListAllFAQs(r.Context())
 	if err != nil {
@@ -264,6 +285,7 @@ func (h *Handler) AdminListFAQs(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"faqs": items})
 }
 
+// AdminUpdateFAQ updates an FAQ item.
 func (h *Handler) AdminUpdateFAQ(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var in service.FAQInput

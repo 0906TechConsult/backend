@@ -18,10 +18,12 @@ type Store struct {
 	pool *pgxpool.Pool
 }
 
+// NewStore creates a PostgreSQL Store backed by the given connection pool.
 func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
 }
 
+// Ping verifies PostgreSQL connectivity for readiness probes.
 func (s *Store) Ping(ctx context.Context) error {
 	return s.pool.Ping(ctx)
 }

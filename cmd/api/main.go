@@ -54,7 +54,7 @@ func runHealthcheck() error {
 	defer cancel()
 
 	healthURL := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) + "/readyz"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil) // #nosec G704 -- validated loopback port
 	if err != nil {
 		return err
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/0906TechConsult/backend/internal/observability"
 )
 
+// ErrorBody represents a structured API error payload.
 type ErrorBody struct {
 	Code      string            `json:"code"`
 	Message   string            `json:"message"`
@@ -17,11 +18,13 @@ type ErrorBody struct {
 	RequestID string            `json:"request_id,omitempty"`
 }
 
+// Envelope wraps all JSON API responses in a consistent data/error structure.
 type Envelope struct {
 	Data  any        `json:"data,omitempty"`
 	Error *ErrorBody `json:"error,omitempty"`
 }
 
+// WriteJSON writes a JSON-encoded Envelope with the given HTTP status code.
 func WriteJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

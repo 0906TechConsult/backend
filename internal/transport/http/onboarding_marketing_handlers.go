@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// SubmitOnboarding handles public client onboarding registrations.
 func (h *Handler) SubmitOnboarding(w http.ResponseWriter, r *http.Request) {
 	var in service.CreateOnboardingInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -23,6 +24,7 @@ func (h *Handler) SubmitOnboarding(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, res)
 }
 
+// ResolveOnboardingInvite resolves an onboarding invite token for pre-filling the form.
 func (h *Handler) ResolveOnboardingInvite(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
 	inv, err := h.svc.ResolveOnboardingInvite(r.Context(), token)
@@ -33,6 +35,7 @@ func (h *Handler) ResolveOnboardingInvite(w http.ResponseWriter, r *http.Request
 	WriteJSON(w, http.StatusOK, inv)
 }
 
+// AdminListOnboardings returns paginated client onboarding registrations.
 func (h *Handler) AdminListOnboardings(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
 	status := r.URL.Query().Get("status")
@@ -44,6 +47,7 @@ func (h *Handler) AdminListOnboardings(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"onboardings": items})
 }
 
+// AdminCreateOnboarding creates a client onboarding record from the admin portal.
 func (h *Handler) AdminCreateOnboarding(w http.ResponseWriter, r *http.Request) {
 	var in service.CreateOnboardingInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -62,6 +66,7 @@ type updateOnboardingStatusReq struct {
 	Status domain.OnboardingStatus `json:"status"`
 }
 
+// AdminUpdateOnboardingStatus updates a client onboarding status.
 func (h *Handler) AdminUpdateOnboardingStatus(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var req updateOnboardingStatusReq
@@ -78,6 +83,7 @@ func (h *Handler) AdminUpdateOnboardingStatus(w http.ResponseWriter, r *http.Req
 	WriteJSON(w, http.StatusOK, res)
 }
 
+// AdminCreateOnboardingInvite generates a client onboarding invite link.
 func (h *Handler) AdminCreateOnboardingInvite(w http.ResponseWriter, r *http.Request) {
 	var in service.CreateInviteInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -93,6 +99,7 @@ func (h *Handler) AdminCreateOnboardingInvite(w http.ResponseWriter, r *http.Req
 	WriteJSON(w, http.StatusCreated, inv)
 }
 
+// AdminListOnboardingInvites returns paginated onboarding invite tokens.
 func (h *Handler) AdminListOnboardingInvites(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
 	items, err := h.svc.ListOnboardingInvites(r.Context(), limit, offset)
@@ -103,6 +110,7 @@ func (h *Handler) AdminListOnboardingInvites(w http.ResponseWriter, r *http.Requ
 	WriteJSON(w, http.StatusOK, map[string]any{"invites": items})
 }
 
+// AdminSendEmailCampaign queues a bulk email campaign for async outbox delivery.
 func (h *Handler) AdminSendEmailCampaign(w http.ResponseWriter, r *http.Request) {
 	var in service.SendCampaignInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -119,6 +127,7 @@ func (h *Handler) AdminSendEmailCampaign(w http.ResponseWriter, r *http.Request)
 	WriteJSON(w, http.StatusAccepted, res)
 }
 
+// AdminListEmailCampaigns returns paginated email campaigns.
 func (h *Handler) AdminListEmailCampaigns(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
 	items, err := h.svc.ListEmailCampaigns(r.Context(), limit, offset)
@@ -129,6 +138,7 @@ func (h *Handler) AdminListEmailCampaigns(w http.ResponseWriter, r *http.Request
 	WriteJSON(w, http.StatusOK, map[string]any{"campaigns": items})
 }
 
+// AdminListFinancials returns paginated financial invoice records.
 func (h *Handler) AdminListFinancials(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
 	status := r.URL.Query().Get("status")
@@ -140,6 +150,7 @@ func (h *Handler) AdminListFinancials(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"financials": items})
 }
 
+// AdminCreateFinancial creates a new invoice record.
 func (h *Handler) AdminCreateFinancial(w http.ResponseWriter, r *http.Request) {
 	var in service.CreateFinancialInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -159,6 +170,7 @@ type updateFinancialStatusReq struct {
 	Status domain.FinancialStatus `json:"status"`
 }
 
+// AdminUpdateFinancialStatus updates an invoice payment status.
 func (h *Handler) AdminUpdateFinancialStatus(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var req updateFinancialStatusReq

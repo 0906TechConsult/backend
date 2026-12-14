@@ -32,10 +32,12 @@ type SMTPMailer struct {
 	cfg config.EmailConfig
 }
 
+// NewSMTPMailer constructs an SMTPMailer from email configuration.
 func NewSMTPMailer(cfg config.EmailConfig) *SMTPMailer {
 	return &SMTPMailer{cfg: cfg}
 }
 
+// Send delivers an HTML email message over SMTP with STARTTLS/TLS support.
 func (m *SMTPMailer) Send(ctx context.Context, msg Message) error {
 	addr := fmt.Sprintf("%s:%d", m.cfg.SMTPHost, m.cfg.SMTPPort)
 

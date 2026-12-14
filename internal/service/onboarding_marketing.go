@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// CreateOnboardingInput holds validated fields for client onboarding registration.
 type CreateOnboardingInput struct {
 	InviteToken    string          `json:"invite_token"`
 	CompanyName    string          `json:"company_name"`
@@ -31,6 +32,7 @@ type CreateOnboardingInput struct {
 	MarketingOptIn bool            `json:"marketing_opt_in"`
 }
 
+// CreateInviteInput holds validated fields for generating a client onboarding invite link.
 type CreateInviteInput struct {
 	CompanyName  string          `json:"company_name"`
 	ContactEmail string          `json:"contact_email"`
@@ -39,6 +41,7 @@ type CreateInviteInput struct {
 	ExpiresDays  int             `json:"expires_days"`
 }
 
+// SendCampaignInput holds validated fields for queuing an email campaign.
 type SendCampaignInput struct {
 	Subject         string `json:"subject"`
 	AudienceSegment string `json:"audience_segment"`
@@ -77,6 +80,7 @@ var campaignEmailTmpl = template.Must(template.New("campaign").Parse(`<!DOCTYPE 
 </body>
 </html>`))
 
+// SubmitOnboarding validates and persists a client onboarding registration.
 func (s *AppService) SubmitOnboarding(ctx context.Context, in CreateOnboardingInput) (*domain.ClientOnboarding, error) {
 	fields := make(map[string]string)
 
@@ -133,6 +137,7 @@ func (s *AppService) SubmitOnboarding(ctx context.Context, in CreateOnboardingIn
 	return ob, nil
 }
 
+// CreateOnboardingInvite generates a time-limited onboarding invite token.
 func (s *AppService) CreateOnboardingInvite(ctx context.Context, in CreateInviteInput, actorID string) (*domain.OnboardingInvite, error) {
 	in.CompanyName = strings.TrimSpace(in.CompanyName)
 	in.ContactEmail = strings.ToLower(strings.TrimSpace(in.ContactEmail))
@@ -180,6 +185,7 @@ func (s *AppService) CreateOnboardingInvite(ctx context.Context, in CreateInvite
 	return inv, nil
 }
 
+// ResolveOnboardingInvite validates an onboarding invite token and checks expiration.
 func (s *AppService) ResolveOnboardingInvite(ctx context.Context, token string) (*domain.OnboardingInvite, error) {
 	token = strings.TrimSpace(token)
 	if len(token) < 8 || len(token) > 128 {
@@ -195,14 +201,17 @@ func (s *AppService) ResolveOnboardingInvite(ctx context.Context, token string) 
 	return inv, nil
 }
 
+// ListOnboardingInvites returns paginated onboarding invite tokens.
 func (s *AppService) ListOnboardingInvites(ctx context.Context, limit, offset int) ([]domain.OnboardingInvite, error) {
 	return s.store.ListOnboardingInvites(ctx, limit, offset)
 }
 
+// ListClientOnboardings returns paginated client onboarding registrations.
 func (s *AppService) ListClientOnboardings(ctx context.Context, status string, limit, offset int) ([]domain.ClientOnboarding, error) {
 	return s.store.ListClientOnboardings(ctx, status, limit, offset)
 }
 
+// UpdateOnboardingStatus updates a client onboarding status and emits an activation outbox event when active.
 func (s *AppService) UpdateOnboardingStatus(ctx context.Context, id string, status domain.OnboardingStatus) (*domain.ClientOnboarding, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, domain.NewValidationError("invalid onboarding id", map[string]string{"id": "must be a valid UUID"})
@@ -225,6 +234,7 @@ func (s *AppService) RecordAdminAudit(ctx context.Context, actorID, action, reso
 	_ = s.store.RecordAuditLog(ctx, actorID, action, resourceType, resourceID, ip, ua, changes)
 }
 
+// SendEmailCampaign validates and queues an email campaign for asynchronous outbox delivery.
 func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput, actorID string) (*domain.EmailCampaign, error) {
 	fields := make(map[string]string)
 
@@ -289,10 +299,12 @@ func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput
 	return campaign, nil
 }
 
+// ListEmailCampaigns returns paginated email campaigns.
 func (s *AppService) ListEmailCampaigns(ctx context.Context, limit, offset int) ([]domain.EmailCampaign, error) {
 	return s.store.ListEmailCampaigns(ctx, limit, offset)
 }
 
+// CreateFinancialInput holds validated fields for creating an invoice record.
 type CreateFinancialInput struct {
 	ClientName  string                 `json:"client_name"`
 	Description string                 `json:"description"`
@@ -302,6 +314,7 @@ type CreateFinancialInput struct {
 	DueDate     string                 `json:"due_date"`
 }
 
+// CreateFinancialRecord validates and persists a new financial invoice record.
 func (s *AppService) CreateFinancialRecord(ctx context.Context, in CreateFinancialInput) (*domain.FinancialRecord, error) {
 	fields := make(map[string]string)
 
@@ -354,10 +367,12 @@ func (s *AppService) CreateFinancialRecord(ctx context.Context, in CreateFinanci
 	return rec, nil
 }
 
+// ListFinancialRecords returns paginated financial records filtered by status.
 func (s *AppService) ListFinancialRecords(ctx context.Context, status string, limit, offset int) ([]domain.FinancialRecord, error) {
 	return s.store.ListFinancialRecords(ctx, status, limit, offset)
 }
 
+// UpdateFinancialStatus updates the payment status of a financial invoice record.
 func (s *AppService) UpdateFinancialStatus(ctx context.Context, id string, status domain.FinancialStatus) (*domain.FinancialRecord, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, domain.NewValidationError("invalid financial record id", map[string]string{"id": "must be a valid UUID"})

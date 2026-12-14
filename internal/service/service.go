@@ -18,6 +18,7 @@ import (
 
 const servicesCacheKey = "published_services_v1"
 
+// CreateInquiryInput holds validated fields for submitting a public inquiry.
 type CreateInquiryInput struct {
 	InquiryType    domain.InquiryType `json:"inquiry_type"`
 	FullName       string             `json:"full_name"`
@@ -31,6 +32,7 @@ type CreateInquiryInput struct {
 	Metadata       json.RawMessage    `json:"metadata"`
 }
 
+// PresignUploadResult holds the presigned S3 PUT URL and attachment metadata.
 type PresignUploadResult struct {
 	AttachmentID string    `json:"attachment_id"`
 	UploadURL    string    `json:"upload_url"`
@@ -38,6 +40,7 @@ type PresignUploadResult struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
+// ServiceInput holds validated fields for creating or updating a company service.
 type ServiceInput struct {
 	Slug         string          `json:"slug"`
 	Title        string          `json:"title"`
@@ -47,6 +50,7 @@ type ServiceInput struct {
 	SortOrder    int             `json:"sort_order"`
 }
 
+// CreateUserInput holds validated fields for creating a portal user account.
 type CreateUserInput struct {
 	Email    string      `json:"email"`
 	FullName string      `json:"full_name"`
@@ -54,6 +58,7 @@ type CreateUserInput struct {
 	Role     domain.Role `json:"role"`
 }
 
+// TokenPair holds issued access/refresh tokens and the authenticated user profile.
 type TokenPair struct {
 	AccessToken  string       `json:"access_token"`
 	RefreshToken string       `json:"refresh_token"`
@@ -69,6 +74,7 @@ type AppService struct {
 	cfg   *config.Config
 }
 
+// NewAppService constructs an AppService wired with Postgres, Redis, S3, and config.
 func NewAppService(store *postgres.Store, rdb *redis.Client, s3Client *s3.Client, cfg *config.Config) *AppService {
 	return &AppService{
 		store: store,

@@ -23,6 +23,7 @@ type ReadinessChecker interface {
 	Ping(ctx context.Context) error
 }
 
+// Handler implements HTTP endpoints for public, auth, and admin routes.
 type Handler struct {
 	svc   *service.AppService
 	db    ReadinessChecker
@@ -31,6 +32,7 @@ type Handler struct {
 	log   *slog.Logger
 }
 
+// NewHandler constructs a Handler with service, readiness, and logger dependencies.
 func NewHandler(svc *service.AppService, db, rdb ReadinessChecker, log *slog.Logger, s3Checker ...ReadinessChecker) *Handler {
 	var s3c ReadinessChecker
 	if len(s3Checker) > 0 {
@@ -45,10 +47,12 @@ func NewHandler(svc *service.AppService, db, rdb ReadinessChecker, log *slog.Log
 	}
 }
 
+// Healthz handles liveness probe requests.
 func (h *Handler) Healthz(w http.ResponseWriter, _ *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// Readyz handles readiness probe requests across Postgres, Redis, and S3.
 func (h *Handler) Readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
@@ -91,12 +95,14 @@ func (h *Handler) Readyz(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Metrics exposes Prometheus text exposition telemetry counters.
 func (h *Handler) Metrics(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, observability.Metrics.RenderPrometheus())
 }
 
+// ListServices returns published company services.
 func (h *Handler) ListServices(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListServices(r.Context())
 	if err != nil {
@@ -106,6 +112,7 @@ func (h *Handler) ListServices(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"services": items})
 }
 
+// SubmitInquiry validates and persists a public inquiry.
 func (h *Handler) SubmitInquiry(w http.ResponseWriter, r *http.Request) {
 	var in service.CreateInquiryInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -130,6 +137,7 @@ type presignRequest struct {
 	SizeBytes   int64  `json:"size_bytes"`
 }
 
+// PresignUpload generates a presigned S3 PUT URL for inquiry attachments.
 func (h *Handler) PresignUpload(w http.ResponseWriter, r *http.Request) {
 	var req presignRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -150,6 +158,7 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
+// Login authenticates a portal user and returns a JWT/refresh token pair.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -169,6 +178,7 @@ type refreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
+// Refresh rotates a refresh token and issues a new token pair.
 func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	var req refreshRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -184,6 +194,7 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, pair)
 }
 
+// Logout revokes the active access token JTI and refresh token.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	var req refreshRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -199,6 +210,7 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]bool{"logged_out": true})
 }
 
+// AdminListInquiries returns paginated inquiries for authorized portal users.
 func (h *Handler) AdminListInquiries(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
@@ -216,6 +228,7 @@ type updateStatusRequest struct {
 	Status domain.InquiryStatus `json:"status"`
 }
 
+// AdminUpdateInquiryStatus updates an inquiry's triage status.
 func (h *Handler) AdminUpdateInquiryStatus(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var req updateStatusRequest
@@ -232,6 +245,7 @@ func (h *Handler) AdminUpdateInquiryStatus(w http.ResponseWriter, r *http.Reques
 	WriteJSON(w, http.StatusOK, inq)
 }
 
+// AuthMe returns the currently authenticated user's profile.
 func (h *Handler) AuthMe(w http.ResponseWriter, r *http.Request) {
 	actorID := observability.ActorIDFromContext(r.Context())
 	user, err := h.svc.GetCurrentUser(r.Context(), actorID)
@@ -242,6 +256,7 @@ func (h *Handler) AuthMe(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, user)
 }
 
+// AdminGetInquiry returns an inquiry and its verified attachments.
 func (h *Handler) AdminGetInquiry(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	inq, err := h.svc.GetInquiry(r.Context(), id)
@@ -252,6 +267,7 @@ func (h *Handler) AdminGetInquiry(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, inq)
 }
 
+// AdminGetAttachmentURL returns a short-lived presigned download URL for an attachment.
 func (h *Handler) AdminGetAttachmentURL(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	url, err := h.svc.GetAttachmentDownloadURL(r.Context(), id)
@@ -262,6 +278,7 @@ func (h *Handler) AdminGetAttachmentURL(w http.ResponseWriter, r *http.Request) 
 	WriteJSON(w, http.StatusOK, map[string]string{"download_url": url})
 }
 
+// AdminListServices returns all services (published and draft).
 func (h *Handler) AdminListServices(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListAllServices(r.Context())
 	if err != nil {
@@ -271,6 +288,7 @@ func (h *Handler) AdminListServices(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"services": items})
 }
 
+// AdminCreateService creates a new service offering.
 func (h *Handler) AdminCreateService(w http.ResponseWriter, r *http.Request) {
 	var in service.ServiceInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -285,6 +303,7 @@ func (h *Handler) AdminCreateService(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, svc)
 }
 
+// AdminUpdateService updates an existing service offering.
 func (h *Handler) AdminUpdateService(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var in service.ServiceInput
@@ -300,6 +319,7 @@ func (h *Handler) AdminUpdateService(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, svc)
 }
 
+// AdminDeleteService deletes a service offering.
 func (h *Handler) AdminDeleteService(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := h.svc.DeleteService(r.Context(), id); err != nil {
@@ -309,6 +329,7 @@ func (h *Handler) AdminDeleteService(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
+// AdminListUsers returns paginated portal user accounts.
 func (h *Handler) AdminListUsers(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
 	users, err := h.svc.ListUsers(r.Context(), limit, offset)
@@ -319,6 +340,7 @@ func (h *Handler) AdminListUsers(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"users": users})
 }
 
+// AdminCreateUser creates a new portal user account.
 func (h *Handler) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	var in service.CreateUserInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -333,6 +355,7 @@ func (h *Handler) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, u)
 }
 
+// AdminListAuditLogs returns paginated immutable audit log entries.
 func (h *Handler) AdminListAuditLogs(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
 	logs, err := h.svc.ListAuditLogs(r.Context(), limit, offset)

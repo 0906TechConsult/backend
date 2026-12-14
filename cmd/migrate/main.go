@@ -1,3 +1,4 @@
+// Package main runs database schema migrations for 0906 Technologies.
 package main
 
 import (

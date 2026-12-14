@@ -70,6 +70,7 @@ func (s *AppService) GetPublicBootstrap(ctx context.Context) (*domain.PublicBoot
 	return res, nil
 }
 
+// UpsertSiteSetting validates and updates a site setting by key and invalidates public caches.
 func (s *AppService) UpsertSiteSetting(ctx context.Context, key string, value json.RawMessage) (*domain.SiteSetting, error) {
 	key = strings.ToLower(strings.TrimSpace(key))
 	if !validSettingKeyRe.MatchString(key) || len(value) == 0 || !json.Valid(value) {
@@ -83,10 +84,12 @@ func (s *AppService) UpsertSiteSetting(ctx context.Context, key string, value js
 	return res, nil
 }
 
+// ListProjects returns all published case study projects.
 func (s *AppService) ListProjects(ctx context.Context) ([]domain.Project, error) {
 	return s.store.ListPublishedProjects(ctx)
 }
 
+// GetProjectBySlug returns a published case study project by its slug.
 func (s *AppService) GetProjectBySlug(ctx context.Context, slug string) (*domain.Project, error) {
 	slug = strings.ToLower(strings.TrimSpace(slug))
 	if !validSlugRe.MatchString(slug) {
@@ -95,6 +98,7 @@ func (s *AppService) GetProjectBySlug(ctx context.Context, slug string) (*domain
 	return s.store.GetProjectBySlug(ctx, slug)
 }
 
+// ProjectInput holds validated fields for creating or updating a project.
 type ProjectInput struct {
 	Slug        string          `json:"slug"`
 	Title       string          `json:"title"`
@@ -110,6 +114,7 @@ type ProjectInput struct {
 	SortOrder   int             `json:"sort_order"`
 }
 
+// CreateProject creates a new case study project and invalidates public caches.
 func (s *AppService) CreateProject(ctx context.Context, in ProjectInput) (*domain.Project, error) {
 	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
 	in.Title = strings.TrimSpace(in.Title)
@@ -146,6 +151,7 @@ func (s *AppService) CreateProject(ctx context.Context, in ProjectInput) (*domai
 	return p, nil
 }
 
+// DeleteProject deletes a project by ID and invalidates public caches.
 func (s *AppService) DeleteProject(ctx context.Context, id string) error {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.NewValidationError("invalid project id", map[string]string{"id": "must be a valid UUID"})
@@ -157,10 +163,12 @@ func (s *AppService) DeleteProject(ctx context.Context, id string) error {
 	return nil
 }
 
+// ListTeam returns all published team members.
 func (s *AppService) ListTeam(ctx context.Context) ([]domain.TeamMember, error) {
 	return s.store.ListPublishedTeam(ctx)
 }
 
+// TeamMemberInput holds validated fields for creating or updating a team member.
 type TeamMemberInput struct {
 	FullName    string `json:"full_name"`
 	RoleTitle   string `json:"role_title"`
@@ -171,6 +179,7 @@ type TeamMemberInput struct {
 	SortOrder   int    `json:"sort_order"`
 }
 
+// CreateTeamMember creates a team member profile and invalidates public caches.
 func (s *AppService) CreateTeamMember(ctx context.Context, in TeamMemberInput) (*domain.TeamMember, error) {
 	in.FullName = strings.TrimSpace(in.FullName)
 	in.RoleTitle = strings.TrimSpace(in.RoleTitle)
@@ -193,6 +202,7 @@ func (s *AppService) CreateTeamMember(ctx context.Context, in TeamMemberInput) (
 	return m, nil
 }
 
+// DeleteTeamMember deletes a team member by ID and invalidates public caches.
 func (s *AppService) DeleteTeamMember(ctx context.Context, id string) error {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.NewValidationError("invalid team member id", map[string]string{"id": "must be a valid UUID"})
@@ -204,10 +214,12 @@ func (s *AppService) DeleteTeamMember(ctx context.Context, id string) error {
 	return nil
 }
 
+// ListFAQs returns all published FAQs.
 func (s *AppService) ListFAQs(ctx context.Context) ([]domain.FAQ, error) {
 	return s.store.ListPublishedFAQs(ctx)
 }
 
+// FAQInput holds validated fields for creating or updating an FAQ item.
 type FAQInput struct {
 	Category    string `json:"category"`
 	Question    string `json:"question"`
@@ -216,6 +228,7 @@ type FAQInput struct {
 	SortOrder   int    `json:"sort_order"`
 }
 
+// CreateFAQ creates a new FAQ item and invalidates public caches.
 func (s *AppService) CreateFAQ(ctx context.Context, in FAQInput) (*domain.FAQ, error) {
 	in.Question = strings.TrimSpace(in.Question)
 	in.Answer = strings.TrimSpace(in.Answer)
@@ -240,6 +253,7 @@ func (s *AppService) CreateFAQ(ctx context.Context, in FAQInput) (*domain.FAQ, e
 	return f, nil
 }
 
+// DeleteFAQ deletes an FAQ item by ID and invalidates public caches.
 func (s *AppService) DeleteFAQ(ctx context.Context, id string) error {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.NewValidationError("invalid faq id", map[string]string{"id": "must be a valid UUID"})
@@ -251,6 +265,7 @@ func (s *AppService) DeleteFAQ(ctx context.Context, id string) error {
 	return nil
 }
 
+// Subscribe registers or reactivates an email subscriber.
 func (s *AppService) Subscribe(ctx context.Context, email, subType string) (*domain.Subscriber, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if _, err := mail.ParseAddress(email); err != nil {
@@ -265,10 +280,12 @@ func (s *AppService) Subscribe(ctx context.Context, email, subType string) (*dom
 	return s.store.UpsertSubscriber(ctx, email, subType)
 }
 
+// ListSubscribers returns paginated subscribers.
 func (s *AppService) ListSubscribers(ctx context.Context, limit, offset int) ([]domain.Subscriber, error) {
 	return s.store.ListSubscribers(ctx, limit, offset)
 }
 
+// AssignInquiry assigns an inquiry to a staff/partner user and records an audit log.
 func (s *AppService) AssignInquiry(ctx context.Context, inquiryID, assigneeID, actorID, ip, ua string) (*domain.Inquiry, error) {
 	if _, err := uuid.Parse(inquiryID); err != nil {
 		return nil, domain.NewValidationError("invalid inquiry id", map[string]string{"id": "must be a valid UUID"})
@@ -286,20 +303,28 @@ func (s *AppService) AssignInquiry(ctx context.Context, inquiryID, assigneeID, a
 	return inq, nil
 }
 
-func (s *AppService) UpdateUserStatusAndRole(ctx context.Context, userID string, role domain.Role, isActive bool) (*domain.User, error) {
+// UpdateUserStatusAndRole updates a user's RBAC role and active state, preventing self-lockout.
+func (s *AppService) UpdateUserStatusAndRole(ctx context.Context, actorID, userID string, role domain.Role, isActive bool) (*domain.User, error) {
 	if _, err := uuid.Parse(userID); err != nil {
 		return nil, domain.NewValidationError("invalid user id", map[string]string{"id": "must be a valid UUID"})
 	}
 	if role != domain.RoleAdmin && role != domain.RoleStaff && role != domain.RolePartner {
 		return nil, domain.NewValidationError("role must be admin, staff, or partner", nil)
 	}
+	if actorID != "" && actorID == userID && (!isActive || role != domain.RoleAdmin) {
+		return nil, domain.NewValidationError("cannot deactivate or demote your own admin account", map[string]string{
+			"user_id": "self-lockout is not permitted",
+		})
+	}
 	return s.store.UpdateUserStatusAndRole(ctx, userID, role, isActive)
 }
 
+// ListAllProjects returns all projects (published and draft) for admin management.
 func (s *AppService) ListAllProjects(ctx context.Context) ([]domain.Project, error) {
 	return s.store.ListAllProjects(ctx)
 }
 
+// UpdateProject updates a project and invalidates public caches.
 func (s *AppService) UpdateProject(ctx context.Context, id string, in ProjectInput) (*domain.Project, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, domain.NewValidationError("invalid project id", map[string]string{"id": "must be a valid UUID"})
@@ -332,10 +357,12 @@ func (s *AppService) UpdateProject(ctx context.Context, id string, in ProjectInp
 	return p, nil
 }
 
+// ListAllTeam returns all team members (published and draft) for admin management.
 func (s *AppService) ListAllTeam(ctx context.Context) ([]domain.TeamMember, error) {
 	return s.store.ListAllTeam(ctx)
 }
 
+// UpdateTeamMember updates a team member profile and invalidates public caches.
 func (s *AppService) UpdateTeamMember(ctx context.Context, id string, in TeamMemberInput) (*domain.TeamMember, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, domain.NewValidationError("invalid team member id", map[string]string{"id": "must be a valid UUID"})
@@ -362,10 +389,12 @@ func (s *AppService) UpdateTeamMember(ctx context.Context, id string, in TeamMem
 	return m, nil
 }
 
+// ListAllFAQs returns all FAQ items (published and draft) for admin management.
 func (s *AppService) ListAllFAQs(ctx context.Context) ([]domain.FAQ, error) {
 	return s.store.ListAllFAQs(ctx)
 }
 
+// UpdateFAQ updates an FAQ item and invalidates public caches.
 func (s *AppService) UpdateFAQ(ctx context.Context, id string, in FAQInput) (*domain.FAQ, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, domain.NewValidationError("invalid faq id", map[string]string{"id": "must be a valid UUID"})

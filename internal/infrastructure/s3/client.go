@@ -1,3 +1,4 @@
+// Package s3 provides S3/MinIO object storage presigned URLs and lifecycle helpers.
 package s3
 
 import (
@@ -16,6 +17,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// MaxUploadBytes caps presigned attachment uploads at 25 MiB.
 const MaxUploadBytes int64 = 25 * 1024 * 1024 // 25 MiB
 
 var allowedContentTypes = map[string]struct{}{
@@ -71,6 +73,14 @@ func NewClient(ctx context.Context, cfg config.S3Config) (*Client, error) {
 		bucket:     cfg.Bucket,
 		presignTTL: cfg.PresignTTL,
 	}, nil
+}
+
+// Ping checks connectivity and bucket availability for readiness probes.
+func (c *Client) Ping(ctx context.Context) error {
+	_, err := c.s3Client.HeadBucket(ctx, &s3.HeadBucketInput{
+		Bucket: aws.String(c.bucket),
+	})
+	return err
 }
 
 // EnsureBucket verifies the configured S3 bucket exists and creates it if missing (useful for MinIO/local dev).

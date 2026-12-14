@@ -1,3 +1,4 @@
+// Package security provides Argon2id password hashing, HS256 JWT signing/verification, and AES-GCM encryption.
 package security
 
 import (
@@ -61,8 +62,12 @@ func VerifyPassword(password, encoded string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("decode hash: %w", err)
 	}
+	if len(expectedHash) == 0 || len(expectedHash) > 1024 {
+		return false, errors.New("invalid argon2id hash length")
+	}
 
-	computed := argon2.IDKey([]byte(password), salt, timeCost, memory, threads, uint32(len(expectedHash)))
+	keyLen := uint32(len(expectedHash)) // #nosec G115 -- bounded to [1, 1024]
+	computed := argon2.IDKey([]byte(password), salt, timeCost, memory, threads, keyLen)
 	return subtle.ConstantTimeCompare(computed, expectedHash) == 1, nil
 }
 

@@ -20,12 +20,27 @@ import (
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status      int
+	startedAt   time.Time
+	wroteHeader bool
 }
 
+// WriteHeader captures the HTTP status code and attaches X-Response-Time.
 func (r *statusRecorder) WriteHeader(code int) {
+	if !r.wroteHeader {
+		r.wroteHeader = true
+		r.Header().Set("X-Response-Time", fmt.Sprintf("%dms", time.Since(r.startedAt).Milliseconds()))
+	}
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
+}
+
+// Write ensures status 200 and X-Response-Time are written before the response body.
+func (r *statusRecorder) Write(b []byte) (int, error) {
+	if !r.wroteHeader {
+		r.WriteHeader(http.StatusOK)
+	}
+	return r.ResponseWriter.Write(b)
 }
 
 // RequestIDMiddleware ensures every request has an X-Request-ID header and context value.
@@ -46,14 +61,17 @@ func AccessLogMiddleware(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
-			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, startedAt: start}
 			next.ServeHTTP(rec, r)
+
+			durationMs := time.Since(start).Milliseconds()
+			observability.Metrics.RecordHTTP(rec.status, durationMs)
 
 			attrs := []any{
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", rec.status),
-				slog.Int64("duration_ms", time.Since(start).Milliseconds()),
+				slog.Int64("duration_ms", durationMs),
 				slog.String("remote_ip", clientIP(r)),
 			}
 

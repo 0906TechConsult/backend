@@ -1,3 +1,4 @@
+// Package postgres implements PostgreSQL persistence repositories and schema migrations.
 package postgres
 
 import (

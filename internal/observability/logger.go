@@ -1,3 +1,4 @@
+// Package observability provides structured JSON logging, context correlation, and Prometheus metrics.
 package observability
 
 import (

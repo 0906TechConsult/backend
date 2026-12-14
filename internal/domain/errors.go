@@ -1,3 +1,4 @@
+// Package domain defines core business entities, value types, and domain errors.
 package domain
 
 import (
@@ -12,8 +13,9 @@ var (
 	ErrValidation   = errors.New("validation failed")
 	ErrUnauthorized = errors.New("unauthorized")
 	ErrForbidden    = errors.New("forbidden")
-	ErrRateLimited  = errors.New("rate limit exceeded")
-	ErrInternal     = errors.New("internal server error")
+	ErrRateLimited        = errors.New("rate limit exceeded")
+	ErrServiceUnavailable = errors.New("service unavailable")
+	ErrInternal           = errors.New("internal server error")
 )
 
 // AppError wraps a sentinel error with a safe user-facing message and optional field details.
@@ -77,6 +79,15 @@ func NewForbiddenError(msg string) *AppError {
 	return &AppError{
 		Err:     ErrForbidden,
 		Code:    "FORBIDDEN",
+		Message: msg,
+	}
+}
+
+// NewServiceUnavailableError creates a 503 service-unavailable error.
+func NewServiceUnavailableError(code, msg string) *AppError {
+	return &AppError{
+		Err:     ErrServiceUnavailable,
+		Code:    code,
 		Message: msg,
 	}
 }

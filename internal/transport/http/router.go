@@ -1,28 +1,34 @@
+// Package httptransport wires HTTP routes, middleware, and JSON handlers.
 package httptransport
 
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/0906TechConsult/backend/internal/config"
 	"github.com/0906TechConsult/backend/internal/domain"
 	"github.com/0906TechConsult/backend/internal/repository/redis"
 	"github.com/go-chi/chi/v5"
+	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 )
 
 // NewRouter wires all middleware, public endpoints, and RBAC-protected admin routes.
 func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logger) http.Handler {
 	r := chi.NewRouter()
 
+	r.Use(chiMiddleware.CleanPath)
+	r.Use(chiMiddleware.Timeout(30 * time.Second))
 	r.Use(RequestIDMiddleware)
 	r.Use(RecoverMiddleware(log))
 	r.Use(SecurityHeadersMiddleware(cfg.App.IsProd()))
 	r.Use(CORSMiddleware(cfg.HTTP.AllowedOrigins))
 	r.Use(AccessLogMiddleware(log))
 
-	// Liveness & Readiness Probes
+	// Liveness, Readiness & Telemetry Probes
 	r.Get("/healthz", h.Healthz)
 	r.Get("/readyz", h.Readyz)
+	r.Get("/metrics", h.Metrics)
 
 	r.Route("/api/v1", func(v1 chi.Router) {
 		// Public catalog & backend-driven CMS content
@@ -33,11 +39,14 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 		v1.Get("/team", h.ListTeam)
 		v1.Get("/faqs", h.ListFAQs)
 
-		// Public investor / founder / enterprise outreach & subscriptions (rate limited)
+		// Public investor / founder / enterprise outreach & onboarding (rate limited)
 		v1.With(RateLimitMiddleware(rdb, log, "inquiry", cfg.Rate.InquiryRPM)).
 			Post("/inquiries", h.SubmitInquiry)
 		v1.With(RateLimitMiddleware(rdb, log, "subscribe", cfg.Rate.InquiryRPM)).
 			Post("/subscribers", h.Subscribe)
+		v1.With(RateLimitMiddleware(rdb, log, "onboarding", cfg.Rate.InquiryRPM)).
+			Post("/onboarding", h.SubmitOnboarding)
+		v1.Get("/onboarding/invites/{token}", h.ResolveOnboardingInvite)
 
 		// Presigned S3 upload (rate limited)
 		v1.With(RateLimitMiddleware(rdb, log, "upload", cfg.Rate.InquiryRPM)).
@@ -89,6 +98,16 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				strict.Patch("/faqs/{id}", h.AdminUpdateFAQ)
 				strict.Delete("/faqs/{id}", h.AdminDeleteFAQ)
 				strict.Get("/subscribers", h.AdminListSubscribers)
+				strict.Get("/onboarding", h.AdminListOnboardings)
+				strict.Post("/onboarding", h.AdminCreateOnboarding)
+				strict.Patch("/onboarding/{id}/status", h.AdminUpdateOnboardingStatus)
+				strict.Get("/onboarding/invites", h.AdminListOnboardingInvites)
+				strict.Post("/onboarding/invites", h.AdminCreateOnboardingInvite)
+				strict.Get("/campaigns", h.AdminListEmailCampaigns)
+				strict.Post("/campaigns/send", h.AdminSendEmailCampaign)
+				strict.Get("/financials", h.AdminListFinancials)
+				strict.Post("/financials", h.AdminCreateFinancial)
+				strict.Patch("/financials/{id}/status", h.AdminUpdateFinancialStatus)
 			})
 		})
 	})

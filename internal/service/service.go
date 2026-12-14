@@ -1,3 +1,4 @@
+// Package service implements core business workflows, validation, and caching.
 package service
 
 import (
@@ -18,6 +19,7 @@ import (
 
 const servicesCacheKey = "published_services_v1"
 
+// CreateInquiryInput holds validated fields for submitting a public inquiry.
 type CreateInquiryInput struct {
 	InquiryType    domain.InquiryType `json:"inquiry_type"`
 	FullName       string             `json:"full_name"`
@@ -31,6 +33,7 @@ type CreateInquiryInput struct {
 	Metadata       json.RawMessage    `json:"metadata"`
 }
 
+// PresignUploadResult holds the presigned S3 PUT URL and attachment metadata.
 type PresignUploadResult struct {
 	AttachmentID string    `json:"attachment_id"`
 	UploadURL    string    `json:"upload_url"`
@@ -38,7 +41,8 @@ type PresignUploadResult struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
-type ServiceInput struct {
+// OfferingInput holds validated fields for creating or updating a company service.
+type OfferingInput struct {
 	Slug         string          `json:"slug"`
 	Title        string          `json:"title"`
 	Summary      string          `json:"summary"`
@@ -47,6 +51,7 @@ type ServiceInput struct {
 	SortOrder    int             `json:"sort_order"`
 }
 
+// CreateUserInput holds validated fields for creating a portal user account.
 type CreateUserInput struct {
 	Email    string      `json:"email"`
 	FullName string      `json:"full_name"`
@@ -54,6 +59,7 @@ type CreateUserInput struct {
 	Role     domain.Role `json:"role"`
 }
 
+// TokenPair holds issued access/refresh tokens and the authenticated user profile.
 type TokenPair struct {
 	AccessToken  string       `json:"access_token"`
 	RefreshToken string       `json:"refresh_token"`
@@ -69,6 +75,7 @@ type AppService struct {
 	cfg   *config.Config
 }
 
+// NewAppService constructs an AppService wired with Postgres, Redis, S3, and config.
 func NewAppService(store *postgres.Store, rdb *redis.Client, s3Client *s3.Client, cfg *config.Config) *AppService {
 	return &AppService{
 		store: store,
@@ -240,7 +247,7 @@ func (s *AppService) ListAllServices(ctx context.Context) ([]domain.Service, err
 }
 
 // CreateService creates a service offering and invalidates the public services cache.
-func (s *AppService) CreateService(ctx context.Context, in ServiceInput) (*domain.Service, error) {
+func (s *AppService) CreateService(ctx context.Context, in OfferingInput) (*domain.Service, error) {
 	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
 	in.Title = strings.TrimSpace(in.Title)
 	in.Summary = strings.TrimSpace(in.Summary)
@@ -263,7 +270,7 @@ func (s *AppService) CreateService(ctx context.Context, in ServiceInput) (*domai
 }
 
 // UpdateService updates an existing service and invalidates the public services cache.
-func (s *AppService) UpdateService(ctx context.Context, id string, in ServiceInput) (*domain.Service, error) {
+func (s *AppService) UpdateService(ctx context.Context, id string, in OfferingInput) (*domain.Service, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, domain.NewValidationError("invalid service id", map[string]string{"id": "must be a valid UUID"})
 	}
@@ -304,7 +311,7 @@ func (s *AppService) DeleteService(ctx context.Context, id string) error {
 // PresignUpload issues a short-lived S3 presigned PUT URL and records a pending attachment.
 func (s *AppService) PresignUpload(ctx context.Context, filename, contentType string, sizeBytes int64) (*PresignUploadResult, error) {
 	if s.s3 == nil {
-		return nil, domain.ErrInternal
+		return nil, domain.NewServiceUnavailableError("UPLOADS_UNAVAILABLE", "file upload storage is not configured")
 	}
 	res, err := s.s3.PresignPut(ctx, filename, contentType, sizeBytes)
 	if err != nil {

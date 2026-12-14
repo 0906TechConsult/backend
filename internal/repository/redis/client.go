@@ -1,3 +1,4 @@
+// Package redis provides Redis caching, rate limiting, and token revocation storage.
 package redis
 
 import (
@@ -13,6 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// ErrLockNotAcquired is returned when a distributed Redis lock is already held.
 var ErrLockNotAcquired = errors.New("distributed lock not acquired")
 
 var unlockScript = redis.NewScript(`
@@ -71,10 +73,12 @@ func NewClient(ctx context.Context, cfg config.RedisConfig) (*Client, error) {
 	return nil, fmt.Errorf("ping redis after retries: %w", lastErr)
 }
 
+// Close closes the underlying Redis client connection pool.
 func (c *Client) Close() error {
 	return c.rdb.Close()
 }
 
+// Ping verifies Redis connectivity for readiness probes.
 func (c *Client) Ping(ctx context.Context) error {
 	return c.rdb.Ping(ctx).Err()
 }

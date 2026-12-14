@@ -15,10 +15,18 @@ paths:
           description: Service alive
   /readyz:
     get:
-      summary: Readiness probe (Postgres & Redis)
+      summary: Readiness probe (Postgres, Redis & S3)
       responses:
         "200":
           description: Dependencies healthy
+        "503":
+          description: One or more critical dependencies unhealthy
+  /metrics:
+    get:
+      summary: Prometheus text exposition telemetry metrics
+      responses:
+        "200":
+          description: Prometheus metrics payload
   /api/v1/public/bootstrap:
     get:
       summary: Unified Redis-cached public site bootstrap (settings, services, projects, team, FAQs)
@@ -273,6 +281,95 @@ paths:
       responses:
         "200":
           description: Audit log entries
+  /api/v1/onboarding:
+    post:
+      summary: Submit client onboarding registration
+      responses:
+        "201":
+          description: Client onboarding registered
+  /api/v1/onboarding/invites/{token}:
+    get:
+      summary: Resolve a client onboarding invite token
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Invite details
+  /api/v1/admin/onboarding:
+    get:
+      summary: List client onboardings (Admin)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Onboardings list
+    post:
+      summary: Create client onboarding (Admin)
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created onboarding
+  /api/v1/admin/onboarding/{id}/status:
+    patch:
+      summary: Update onboarding status (Admin; emits welcome email on active)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Updated onboarding
+  /api/v1/admin/campaigns:
+    get:
+      summary: List email campaigns (Admin)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Campaigns list
+  /api/v1/admin/campaigns/send:
+    post:
+      summary: Queue bulk email campaign for async outbox delivery (Admin)
+      security:
+        - bearerAuth: []
+      responses:
+        "202":
+          description: Campaign queued
+  /api/v1/admin/financials:
+    get:
+      summary: List financial invoices (Admin)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Financial records
+    post:
+      summary: Create invoice record (Admin)
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created financial record
+  /api/v1/admin/financials/{id}/status:
+    patch:
+      summary: Update invoice status (Admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Updated financial record
 components:
   securitySchemes:
     bearerAuth:

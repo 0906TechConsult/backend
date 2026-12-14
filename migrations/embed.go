@@ -1,3 +1,4 @@
+// Package migrations embeds SQL database migration files.
 package migrations
 
 import "embed"

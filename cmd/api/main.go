@@ -1,3 +1,4 @@
+// Package main runs the 0906 Technologies HTTP API server.
 package main
 
 import (
@@ -6,9 +7,11 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -40,12 +43,24 @@ func main() {
 }
 
 func runHealthcheck() error {
-	port := os.Getenv("HTTP_PORT")
-	if port == "" {
-		port = "8080"
+	portStr := os.Getenv("HTTP_PORT")
+	if portStr == "" {
+		portStr = "8080"
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid HTTP_PORT: %q", portStr)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	healthURL := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) + "/readyz"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil) // #nosec G704 -- validated loopback port
+	if err != nil {
+		return err
 	}
 	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%s/readyz", port))
+	resp, err := client.Do(req) // #nosec G704 -- validated loopback port
 	if err != nil {
 		return err
 	}
@@ -116,7 +131,7 @@ func run() error {
 	}
 
 	appSvc := service.NewAppService(store, rdb, s3Client, cfg)
-	handler := httptransport.NewHandler(appSvc, store, rdb, log)
+	handler := httptransport.NewHandler(appSvc, store, rdb, log, s3Client)
 	router := httptransport.NewRouter(cfg, handler, rdb, log)
 
 	srv := &http.Server{

@@ -1,8 +1,10 @@
+// Package config loads and validates runtime configuration for 0906 Technologies services.
 package config
 
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -23,6 +25,7 @@ type Config struct {
 	Bootstrap BootstrapConfig
 }
 
+// BootstrapConfig controls startup migrations and initial data/admin seeding.
 type BootstrapConfig struct {
 	AutoMigrate   bool
 	SeedServices  bool
@@ -31,6 +34,7 @@ type BootstrapConfig struct {
 	AdminName     string
 }
 
+// AppConfig holds application identity and lifecycle settings.
 type AppConfig struct {
 	Name            string
 	Env             string
@@ -38,25 +42,30 @@ type AppConfig struct {
 	ShutdownTimeout time.Duration
 }
 
+// IsProd reports whether the application is running in a production environment.
 func (a AppConfig) IsProd() bool {
 	return strings.EqualFold(a.Env, "production") || strings.EqualFold(a.Env, "prod")
 }
 
+// HTTPConfig holds HTTP server binding and CORS settings.
 type HTTPConfig struct {
 	Host           string
 	Port           int
 	AllowedOrigins []string
 }
 
+// Addr returns the host:port listen address.
 func (h HTTPConfig) Addr() string {
 	return fmt.Sprintf("%s:%d", h.Host, h.Port)
 }
 
+// LogConfig holds structured logging settings.
 type LogConfig struct {
 	Level  string
 	Format string
 }
 
+// DBConfig holds PostgreSQL connection pool settings.
 type DBConfig struct {
 	URL             string
 	MaxConns        int32
@@ -65,6 +74,7 @@ type DBConfig struct {
 	MaxConnIdleTime time.Duration
 }
 
+// RedisConfig holds Redis connection settings.
 type RedisConfig struct {
 	Addr     string
 	Password string
@@ -72,6 +82,7 @@ type RedisConfig struct {
 	TLS      bool
 }
 
+// SecurityConfig holds JWT, cookie, and field-level encryption settings.
 type SecurityConfig struct {
 	JWTSecret     string
 	AccessTTL     time.Duration
@@ -81,6 +92,7 @@ type SecurityConfig struct {
 	EncryptionKey string
 }
 
+// S3Config holds object storage credentials and presign settings.
 type S3Config struct {
 	Endpoint     string
 	Region       string
@@ -91,6 +103,7 @@ type S3Config struct {
 	PresignTTL   time.Duration
 }
 
+// EmailConfig holds SMTP transport and sender settings.
 type EmailConfig struct {
 	SMTPHost  string
 	SMTPPort  int
@@ -101,6 +114,7 @@ type EmailConfig struct {
 	TeamInbox string
 }
 
+// RateLimitConfig holds per-minute rate limits for public and auth endpoints.
 type RateLimitConfig struct {
 	InquiryRPM int
 	AuthRPM    int
@@ -126,8 +140,8 @@ func Load() (*Config, error) {
 		},
 		DB: DBConfig{
 			URL:             getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/techconsult?sslmode=disable"),
-			MaxConns:        int32(getInt("DB_MAX_CONNS", 25)),
-			MinConns:        int32(getInt("DB_MIN_CONNS", 5)),
+			MaxConns:        clampInt32(getInt("DB_MAX_CONNS", 25)),
+			MinConns:        clampInt32(getInt("DB_MIN_CONNS", 5)),
 			MaxConnLifetime: getDuration("DB_MAX_CONN_LIFETIME", 30*time.Minute),
 			MaxConnIdleTime: getDuration("DB_MAX_CONN_IDLE_TIME", 5*time.Minute),
 		},
@@ -261,4 +275,14 @@ func getCSV(key string, fallback []string) []string {
 		}
 	}
 	return out
+}
+
+func clampInt32(v int) int32 {
+	if v < 1 {
+		return 1
+	}
+	if v > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(v)
 }

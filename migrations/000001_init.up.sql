@@ -280,3 +280,85 @@ VALUES
         4
     )
 ON CONFLICT (slug) DO NOTHING;
+
+-- 13. Client Onboarding & Business Registration
+CREATE TABLE IF NOT EXISTS onboarding_invites (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    token TEXT NOT NULL UNIQUE,
+    company_name TEXT NOT NULL DEFAULT '',
+    contact_email TEXT NOT NULL DEFAULT '',
+    preset_scope JSONB NOT NULL DEFAULT '[]'::jsonb,
+    notes TEXT NOT NULL DEFAULT '',
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_onboarding_invites_token ON onboarding_invites (token);
+
+CREATE TABLE IF NOT EXISTS client_onboardings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    invite_token TEXT NOT NULL DEFAULT '',
+    company_name TEXT NOT NULL,
+    industry TEXT NOT NULL DEFAULT '',
+    website TEXT NOT NULL DEFAULT '',
+    contact_name TEXT NOT NULL,
+    contact_email TEXT NOT NULL,
+    contact_phone TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    project_scope JSONB NOT NULL DEFAULT '[]'::jsonb,
+    goals TEXT NOT NULL DEFAULT '',
+    timeline TEXT NOT NULL DEFAULT '',
+    budget_tier TEXT NOT NULL DEFAULT '',
+    marketing_opt_in BOOLEAN NOT NULL DEFAULT FALSE,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewing', 'active', 'completed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_client_onboardings_status_created ON client_onboardings (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_client_onboardings_email ON client_onboardings (contact_email);
+
+CREATE TRIGGER trg_client_onboardings_updated_at
+    BEFORE UPDATE ON client_onboardings
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 14. Email Marketing Campaigns
+CREATE TABLE IF NOT EXISTS email_campaigns (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    subject TEXT NOT NULL,
+    audience_segment TEXT NOT NULL DEFAULT 'all' CHECK (audience_segment IN ('all', 'investor', 'founder', 'enterprise', 'general')),
+    headline TEXT NOT NULL,
+    body_html TEXT NOT NULL,
+    cta_label TEXT NOT NULL DEFAULT '',
+    cta_url TEXT NOT NULL DEFAULT '',
+    recipient_count INT NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'sent' CHECK (status IN ('draft', 'sent', 'failed')),
+    sent_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_email_campaigns_created ON email_campaigns (created_at DESC);
+
+-- 15. Financials, Invoices & Revenue Tracking
+CREATE TABLE IF NOT EXISTS financial_records (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    invoice_number TEXT NOT NULL UNIQUE,
+    client_name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'NGN' CHECK (currency IN ('NGN', 'USD', 'GBP', 'EUR')),
+    amount_cents BIGINT NOT NULL CHECK (amount_cents >= 0),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('paid', 'pending', 'overdue')),
+    due_date DATE NOT NULL,
+    paid_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_financial_records_status_due ON financial_records (status, due_date DESC);
+
+CREATE TRIGGER trg_financial_records_updated_at
+    BEFORE UPDATE ON financial_records
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();

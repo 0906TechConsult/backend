@@ -63,6 +63,7 @@ func (s *Store) SeedDefaultCMSContent(ctx context.Context) error {
 	return nil
 }
 
+// GetSiteSettings returns all site configuration settings keyed by setting name.
 func (s *Store) GetSiteSettings(ctx context.Context) (map[string]json.RawMessage, error) {
 	const q = `SELECT key, value FROM site_settings`
 	rows, err := s.pool.Query(ctx, q)
@@ -105,6 +106,7 @@ func (s *Store) GetEmailBranding(ctx context.Context) (*domain.EmailBranding, er
 	return &b, nil
 }
 
+// UpsertSiteSetting inserts or updates a site setting by key.
 func (s *Store) UpsertSiteSetting(ctx context.Context, key string, value json.RawMessage) (*domain.SiteSetting, error) {
 	const q = `
 		INSERT INTO site_settings (key, value)
@@ -118,6 +120,7 @@ func (s *Store) UpsertSiteSetting(ctx context.Context, key string, value json.Ra
 	return &res, nil
 }
 
+// ListPublishedProjects returns all published projects ordered by featured status and sort order.
 func (s *Store) ListPublishedProjects(ctx context.Context) ([]domain.Project, error) {
 	const q = `
 		SELECT id, slug, title, client_name, industry, summary, challenge, solution, outcomes, cover_s3_key, is_featured, is_published, sort_order, created_at, updated_at
@@ -145,6 +148,7 @@ func (s *Store) ListPublishedProjects(ctx context.Context) ([]domain.Project, er
 	return out, rows.Err()
 }
 
+// GetProjectBySlug returns a single published project by its URL slug.
 func (s *Store) GetProjectBySlug(ctx context.Context, slug string) (*domain.Project, error) {
 	const q = `
 		SELECT id, slug, title, client_name, industry, summary, challenge, solution, outcomes, cover_s3_key, is_featured, is_published, sort_order, created_at, updated_at
@@ -165,6 +169,7 @@ func (s *Store) GetProjectBySlug(ctx context.Context, slug string) (*domain.Proj
 	return &p, nil
 }
 
+// CreateProject inserts a new case study project record.
 func (s *Store) CreateProject(ctx context.Context, p *domain.Project) error {
 	outcomes := p.Outcomes
 	if len(outcomes) == 0 {
@@ -187,6 +192,7 @@ func (s *Store) CreateProject(ctx context.Context, p *domain.Project) error {
 	return nil
 }
 
+// DeleteProject deletes a project by ID.
 func (s *Store) DeleteProject(ctx context.Context, id string) error {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM projects WHERE id = $1`, id)
 	if err != nil {
@@ -198,6 +204,7 @@ func (s *Store) DeleteProject(ctx context.Context, id string) error {
 	return nil
 }
 
+// ListPublishedTeam returns all published team members ordered by sort order.
 func (s *Store) ListPublishedTeam(ctx context.Context) ([]domain.TeamMember, error) {
 	const q = `
 		SELECT id, full_name, role_title, bio, avatar_s3_key, linkedin_url, is_published, sort_order, created_at, updated_at
@@ -224,6 +231,7 @@ func (s *Store) ListPublishedTeam(ctx context.Context) ([]domain.TeamMember, err
 	return out, rows.Err()
 }
 
+// CreateTeamMember inserts a new team member profile.
 func (s *Store) CreateTeamMember(ctx context.Context, m *domain.TeamMember) error {
 	const q = `
 		INSERT INTO team_members (full_name, role_title, bio, avatar_s3_key, linkedin_url, is_published, sort_order)
@@ -234,6 +242,7 @@ func (s *Store) CreateTeamMember(ctx context.Context, m *domain.TeamMember) erro
 	).Scan(&m.ID, &m.CreatedAt, &m.UpdatedAt)
 }
 
+// DeleteTeamMember deletes a team member by ID.
 func (s *Store) DeleteTeamMember(ctx context.Context, id string) error {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM team_members WHERE id = $1`, id)
 	if err != nil {
@@ -245,6 +254,7 @@ func (s *Store) DeleteTeamMember(ctx context.Context, id string) error {
 	return nil
 }
 
+// ListPublishedFAQs returns all published FAQ items ordered by sort order.
 func (s *Store) ListPublishedFAQs(ctx context.Context) ([]domain.FAQ, error) {
 	const q = `
 		SELECT id, category, question, answer, is_published, sort_order, created_at, updated_at
@@ -268,6 +278,7 @@ func (s *Store) ListPublishedFAQs(ctx context.Context) ([]domain.FAQ, error) {
 	return out, rows.Err()
 }
 
+// CreateFAQ inserts a new FAQ item.
 func (s *Store) CreateFAQ(ctx context.Context, f *domain.FAQ) error {
 	const q = `
 		INSERT INTO faqs (category, question, answer, is_published, sort_order)
@@ -277,6 +288,7 @@ func (s *Store) CreateFAQ(ctx context.Context, f *domain.FAQ) error {
 		Scan(&f.ID, &f.CreatedAt, &f.UpdatedAt)
 }
 
+// DeleteFAQ deletes an FAQ item by ID.
 func (s *Store) DeleteFAQ(ctx context.Context, id string) error {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM faqs WHERE id = $1`, id)
 	if err != nil {
@@ -288,6 +300,7 @@ func (s *Store) DeleteFAQ(ctx context.Context, id string) error {
 	return nil
 }
 
+// UpsertSubscriber inserts or reactivates a newsletter subscriber.
 func (s *Store) UpsertSubscriber(ctx context.Context, email, subType string) (*domain.Subscriber, error) {
 	const q = `
 		INSERT INTO subscribers (email, subscriber_type, status)
@@ -303,6 +316,7 @@ func (s *Store) UpsertSubscriber(ctx context.Context, email, subType string) (*d
 	return &sub, nil
 }
 
+// ListSubscribers returns paginated subscribers ordered by creation time.
 func (s *Store) ListSubscribers(ctx context.Context, limit, offset int) ([]domain.Subscriber, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50

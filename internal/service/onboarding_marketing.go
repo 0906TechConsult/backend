@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/0906TechConsult/backend/internal/domain"
-	"github.com/0906TechConsult/backend/internal/infrastructure/mailer"
 	"github.com/google/uuid"
 )
 
@@ -211,7 +210,19 @@ func (s *AppService) UpdateOnboardingStatus(ctx context.Context, id string, stat
 	if !status.Valid() {
 		return nil, domain.NewValidationError("invalid onboarding status", map[string]string{"status": "must be pending, reviewing, active, or completed"})
 	}
-	return s.store.UpdateOnboardingStatus(ctx, id, status)
+	ob, err := s.store.UpdateOnboardingStatus(ctx, id, status)
+	if err != nil {
+		return nil, err
+	}
+	if status == domain.OnboardingActive {
+		_ = s.store.EmitOutboxEvent(ctx, "client_onboarding", ob.ID, "onboarding.activated", ob)
+	}
+	return ob, nil
+}
+
+// RecordAdminAudit records an immutable audit log entry for administrative mutations.
+func (s *AppService) RecordAdminAudit(ctx context.Context, actorID, action, resourceType, resourceID, ip, ua string, changes any) {
+	_ = s.store.RecordAuditLog(ctx, actorID, action, resourceType, resourceID, ip, ua, changes)
 }
 
 func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput, actorID string) (*domain.EmailCampaign, error) {
@@ -256,23 +267,6 @@ func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput
 		return nil, err
 	}
 
-	delivered := 0
-	if s.cfg != nil && s.cfg.Email.SMTPHost != "" && len(recipients) > 0 {
-		m := mailer.NewSMTPMailer(s.cfg.Email)
-		for _, addr := range recipients {
-			if sendErr := m.Send(ctx, mailer.Message{
-				To:      addr,
-				Subject: in.Subject,
-				HTML:    htmlBody,
-			}); sendErr == nil {
-				delivered++
-			}
-		}
-		if delivered == 0 && s.cfg.App.IsProd() {
-			return nil, domain.ErrInternal
-		}
-	}
-
 	var sentBy *string
 	if _, err := uuid.Parse(actorID); err == nil {
 		sentBy = &actorID
@@ -286,10 +280,10 @@ func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput
 		CTALabel:        in.CTALabel,
 		CTAURL:          in.CTAURL,
 		RecipientCount:  len(recipients),
-		Status:          "sent",
+		Status:          "queued",
 		SentBy:          sentBy,
 	}
-	if err := s.store.CreateEmailCampaign(ctx, campaign); err != nil {
+	if err := s.store.CreateEmailCampaignWithOutbox(ctx, campaign); err != nil {
 		return nil, err
 	}
 	return campaign, nil

@@ -74,6 +74,7 @@ func (h *Handler) AdminUpdateOnboardingStatus(w http.ResponseWriter, r *http.Req
 		WriteError(w, r, h.log, err)
 		return
 	}
+	h.svc.RecordAdminAudit(r.Context(), observability.ActorIDFromContext(r.Context()), "onboarding.status_updated", "client_onboarding", id, clientIP(r), r.UserAgent(), map[string]any{"status": req.Status})
 	WriteJSON(w, http.StatusOK, res)
 }
 
@@ -114,7 +115,8 @@ func (h *Handler) AdminSendEmailCampaign(w http.ResponseWriter, r *http.Request)
 		WriteError(w, r, h.log, err)
 		return
 	}
-	WriteJSON(w, http.StatusCreated, res)
+	h.svc.RecordAdminAudit(r.Context(), actorID, "campaign.queued", "email_campaign", res.ID, clientIP(r), r.UserAgent(), map[string]any{"subject": res.Subject, "segment": res.AudienceSegment})
+	WriteJSON(w, http.StatusAccepted, res)
 }
 
 func (h *Handler) AdminListEmailCampaigns(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +151,7 @@ func (h *Handler) AdminCreateFinancial(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, h.log, err)
 		return
 	}
+	h.svc.RecordAdminAudit(r.Context(), observability.ActorIDFromContext(r.Context()), "financial.created", "financial_record", res.ID, clientIP(r), r.UserAgent(), map[string]any{"invoice_number": res.InvoiceNumber, "amount_cents": res.AmountCents, "currency": res.Currency})
 	WriteJSON(w, http.StatusCreated, res)
 }
 
@@ -168,5 +171,6 @@ func (h *Handler) AdminUpdateFinancialStatus(w http.ResponseWriter, r *http.Requ
 		WriteError(w, r, h.log, err)
 		return
 	}
+	h.svc.RecordAdminAudit(r.Context(), observability.ActorIDFromContext(r.Context()), "financial.status_updated", "financial_record", id, clientIP(r), r.UserAgent(), map[string]any{"status": req.Status})
 	WriteJSON(w, http.StatusOK, res)
 }

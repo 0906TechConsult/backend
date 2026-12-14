@@ -73,6 +73,14 @@ func NewClient(ctx context.Context, cfg config.S3Config) (*Client, error) {
 	}, nil
 }
 
+// Ping checks connectivity and bucket availability for readiness probes.
+func (c *Client) Ping(ctx context.Context) error {
+	_, err := c.s3Client.HeadBucket(ctx, &s3.HeadBucketInput{
+		Bucket: aws.String(c.bucket),
+	})
+	return err
+}
+
 // EnsureBucket verifies the configured S3 bucket exists and creates it if missing (useful for MinIO/local dev).
 func (c *Client) EnsureBucket(ctx context.Context) error {
 	_, err := c.s3Client.HeadBucket(ctx, &s3.HeadBucketInput{

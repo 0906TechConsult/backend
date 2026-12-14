@@ -130,7 +130,7 @@ func run() error {
 	}
 
 	appSvc := service.NewAppService(store, rdb, s3Client, cfg)
-	handler := httptransport.NewHandler(appSvc, store, rdb, log)
+	handler := httptransport.NewHandler(appSvc, store, rdb, log, s3Client)
 	router := httptransport.NewRouter(cfg, handler, rdb, log)
 
 	srv := &http.Server{

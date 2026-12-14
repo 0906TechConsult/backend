@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"log/slog"
 	"time"
 
@@ -11,12 +12,17 @@ import (
 	"github.com/0906TechConsult/backend/internal/domain"
 	"github.com/0906TechConsult/backend/internal/infrastructure/mailer"
 	"github.com/0906TechConsult/backend/internal/infrastructure/s3"
+	"github.com/0906TechConsult/backend/internal/observability"
 	"github.com/0906TechConsult/backend/internal/repository/postgres"
 	"github.com/0906TechConsult/backend/internal/security"
 	"github.com/hibiken/asynq"
 )
 
-const TaskSendInquiryEmails = "email:inquiry_submitted"
+const (
+	TaskSendInquiryEmails     = "email:inquiry_submitted"
+	TaskSendCampaignEmails    = "email:campaign_send"
+	TaskSendOnboardingWelcome = "email:onboarding_activated"
+)
 
 // Runner manages both the Asynq task server and the PostgreSQL Outbox relay.
 type Runner struct {
@@ -61,6 +67,8 @@ func NewRunner(cfg *config.Config, store *postgres.Store, m mailer.Mailer, s3Cli
 func (r *Runner) Start(ctx context.Context) error {
 	mux := asynq.NewServeMux()
 	mux.HandleFunc(TaskSendInquiryEmails, r.handleInquirySubmitted)
+	mux.HandleFunc(TaskSendCampaignEmails, r.handleCampaignSend)
+	mux.HandleFunc(TaskSendOnboardingWelcome, r.handleOnboardingActivated)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -75,6 +83,12 @@ func (r *Runner) Start(ctx context.Context) error {
 	cleanupTicker := time.NewTicker(15 * time.Minute)
 	defer cleanupTicker.Stop()
 
+	overdueTicker := time.NewTicker(1 * time.Hour)
+	defer overdueTicker.Stop()
+
+	// Run overdue check immediately on startup.
+	r.markOverdueInvoices(ctx)
+
 	r.log.Info("worker started")
 	for {
 		select {
@@ -86,10 +100,29 @@ func (r *Runner) Start(ctx context.Context) error {
 		case err := <-errCh:
 			return fmt.Errorf("asynq server error: %w", err)
 		case <-outboxTicker.C:
-			r.relayOutbox(ctx)
+			tickCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			r.relayOutbox(tickCtx)
+			cancel()
 		case <-cleanupTicker.C:
-			r.cleanupStaleAttachments(ctx)
+			tickCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			r.cleanupStaleAttachments(tickCtx)
+			cancel()
+		case <-overdueTicker.C:
+			tickCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			r.markOverdueInvoices(tickCtx)
+			cancel()
 		}
+	}
+}
+
+func (r *Runner) markOverdueInvoices(ctx context.Context) {
+	count, err := r.store.MarkOverdueFinancialRecords(ctx)
+	if err != nil {
+		r.log.Warn("failed to mark overdue financial records", slog.String("error", err.Error()))
+		return
+	}
+	if count > 0 {
+		r.log.Info("marked overdue financial records", slog.Int64("count", count))
 	}
 }
 
@@ -121,16 +154,28 @@ func (r *Runner) relayOutbox(ctx context.Context) {
 	}
 
 	for _, ev := range events {
-		if ev.EventType == "inquiry.submitted" {
-			task := asynq.NewTask(TaskSendInquiryEmails, ev.Payload, asynq.MaxRetry(5), asynq.Queue("critical"))
+		var task *asynq.Task
+		switch ev.EventType {
+		case "inquiry.submitted":
+			task = asynq.NewTask(TaskSendInquiryEmails, ev.Payload, asynq.MaxRetry(5), asynq.Queue("critical"))
+		case "campaign.queued":
+			task = asynq.NewTask(TaskSendCampaignEmails, ev.Payload, asynq.MaxRetry(3), asynq.Queue("default"))
+		case "onboarding.activated":
+			task = asynq.NewTask(TaskSendOnboardingWelcome, ev.Payload, asynq.MaxRetry(3), asynq.Queue("default"))
+		}
+
+		if task != nil {
 			if _, err := r.client.EnqueueContext(ctx, task); err != nil {
+				observability.Metrics.OutboxErrorsTotal.Add(1)
 				r.log.Warn("failed to enqueue outbox task, scheduling retry",
 					slog.String("outbox_id", ev.ID),
+					slog.String("event_type", ev.EventType),
 					slog.String("error", err.Error()),
 				)
 				_ = r.store.MarkOutboxRetry(ctx, ev.ID, ev.Attempts+1)
 				continue
 			}
+			observability.Metrics.OutboxRelayedTotal.Add(1)
 		}
 		if err := r.store.MarkOutboxProcessed(ctx, ev.ID); err != nil {
 			r.log.Error("failed to mark outbox processed", slog.String("outbox_id", ev.ID), slog.String("error", err.Error()))
@@ -176,6 +221,71 @@ func (r *Runner) handleInquirySubmitted(ctx context.Context, t *asynq.Task) erro
 		return fmt.Errorf("send team email: %w", err)
 	}
 
+	observability.Metrics.WorkerTasksTotal.Add(1)
 	r.log.Info("processed inquiry notification emails", slog.String("inquiry_id", inq.ID))
+	return nil
+}
+
+func (r *Runner) handleCampaignSend(ctx context.Context, t *asynq.Task) error {
+	observability.Metrics.WorkerTasksTotal.Add(1)
+	var c domain.EmailCampaign
+	if err := json.Unmarshal(t.Payload(), &c); err != nil {
+		observability.Metrics.WorkerErrorsTotal.Add(1)
+		return fmt.Errorf("unmarshal campaign payload: %w", err)
+	}
+
+	recipients, err := r.store.ListMarketingRecipients(ctx, c.AudienceSegment)
+	if err != nil {
+		observability.Metrics.WorkerErrorsTotal.Add(1)
+		return err
+	}
+
+	delivered := 0
+	for _, addr := range recipients {
+		if sendErr := r.mailer.Send(ctx, mailer.Message{
+			To:      addr,
+			Subject: c.Subject,
+			HTML:    c.BodyHTML,
+		}); sendErr == nil {
+			delivered++
+		} else {
+			r.log.Warn("campaign recipient send failed", slog.String("campaign_id", c.ID), slog.String("error", sendErr.Error()))
+		}
+	}
+
+	status := "sent"
+	if len(recipients) > 0 && delivered == 0 {
+		status = "failed"
+	}
+	if err := r.store.UpdateEmailCampaignDelivery(ctx, c.ID, delivered, status); err != nil {
+		observability.Metrics.WorkerErrorsTotal.Add(1)
+		return err
+	}
+	r.log.Info("processed email campaign", slog.String("campaign_id", c.ID), slog.Int("delivered", delivered), slog.String("status", status))
+	return nil
+}
+
+func (r *Runner) handleOnboardingActivated(ctx context.Context, t *asynq.Task) error {
+	observability.Metrics.WorkerTasksTotal.Add(1)
+	var ob domain.ClientOnboarding
+	if err := json.Unmarshal(t.Payload(), &ob); err != nil {
+		observability.Metrics.WorkerErrorsTotal.Add(1)
+		return fmt.Errorf("unmarshal onboarding payload: %w", err)
+	}
+
+	welcomeHTML := fmt.Sprintf(
+		"<p>Hello %s,</p><p>Your onboarding workspace for <strong>%s</strong> is now <strong>active</strong> with 0906 Technologies. Our delivery team will follow up with your kickoff schedule.</p>",
+		html.EscapeString(ob.ContactName),
+		html.EscapeString(ob.CompanyName),
+	)
+	if err := r.mailer.Send(ctx, mailer.Message{
+		To:      ob.ContactEmail,
+		Subject: fmt.Sprintf("Welcome to 0906 Technologies — %s Workspace Active", ob.CompanyName),
+		HTML:    welcomeHTML,
+	}); err != nil {
+		observability.Metrics.WorkerErrorsTotal.Add(1)
+		return fmt.Errorf("send onboarding welcome email: %w", err)
+	}
+	r.log.Info("sent onboarding welcome email", slog.String("onboarding_id", ob.ID))
 	return nil
 }

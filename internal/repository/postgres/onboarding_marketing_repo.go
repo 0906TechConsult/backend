@@ -221,6 +221,76 @@ func (s *Store) CreateEmailCampaign(ctx context.Context, c *domain.EmailCampaign
 	).Scan(&c.ID, &c.SentAt, &c.CreatedAt)
 }
 
+// CreateEmailCampaignWithOutbox atomically persists a queued campaign and its outbox event.
+func (s *Store) CreateEmailCampaignWithOutbox(ctx context.Context, c *domain.EmailCampaign) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	const q = `
+		INSERT INTO email_campaigns (subject, audience_segment, headline, body_html, cta_label, cta_url, recipient_count, status, sent_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		RETURNING id, sent_at, created_at`
+	if err := tx.QueryRow(ctx, q,
+		c.Subject, c.AudienceSegment, c.Headline, c.BodyHTML, c.CTALabel, c.CTAURL,
+		c.RecipientCount, c.Status, c.SentBy,
+	).Scan(&c.ID, &c.SentAt, &c.CreatedAt); err != nil {
+		return err
+	}
+
+	payload, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	const outboxQ = `
+		INSERT INTO outbox_events (aggregate_type, aggregate_id, event_type, payload)
+		VALUES ('email_campaign', $1, 'campaign.queued', $2)`
+	if _, err := tx.Exec(ctx, outboxQ, c.ID, payload); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
+}
+
+// UpdateEmailCampaignDelivery updates recipient count and final delivery status after worker processing.
+func (s *Store) UpdateEmailCampaignDelivery(ctx context.Context, id string, recipientCount int, status string) error {
+	const q = `UPDATE email_campaigns SET recipient_count = $2, status = $3, sent_at = NOW() WHERE id = $1`
+	_, err := s.pool.Exec(ctx, q, id, recipientCount, status)
+	return err
+}
+
+// EmitOutboxEvent inserts a transactional outbox event for asynchronous worker processing.
+func (s *Store) EmitOutboxEvent(ctx context.Context, aggregateType, aggregateID, eventType string, payload any) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	const q = `
+		INSERT INTO outbox_events (aggregate_type, aggregate_id, event_type, payload)
+		VALUES ($1, $2, $3, $4)`
+	_, err = s.pool.Exec(ctx, q, aggregateType, aggregateID, eventType, raw)
+	return err
+}
+
+// RecordAuditLog writes an immutable audit log entry for administrative or financial mutations.
+func (s *Store) RecordAuditLog(ctx context.Context, actorID, action, resourceType, resourceID, ip, ua string, changes any) error {
+	raw, err := json.Marshal(changes)
+	if err != nil {
+		return err
+	}
+	var actorPtr *string
+	if strings.TrimSpace(actorID) != "" {
+		actorPtr = &actorID
+	}
+	const q = `
+		INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, ip_address, user_agent, changes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`
+	_, err = s.pool.Exec(ctx, q, actorPtr, action, resourceType, resourceID, ip, ua, raw)
+	return err
+}
+
 func (s *Store) ListEmailCampaigns(ctx context.Context, limit, offset int) ([]domain.EmailCampaign, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -268,6 +338,18 @@ func (s *Store) CreateFinancialRecord(ctx context.Context, r *domain.FinancialRe
 	).Scan(&r.ID, &r.PaidAt, &r.CreatedAt, &r.UpdatedAt)
 }
 
+// MarkOverdueFinancialRecords transitions past-due pending invoices to overdue.
+func (s *Store) MarkOverdueFinancialRecords(ctx context.Context) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE financial_records
+		SET status = 'overdue'
+		WHERE status = 'pending' AND due_date < CURRENT_DATE`)
+	if err != nil {
+		return 0, fmt.Errorf("mark overdue financial records: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 func (s *Store) ListFinancialRecords(ctx context.Context, status string, limit, offset int) ([]domain.FinancialRecord, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -276,14 +358,6 @@ func (s *Store) ListFinancialRecords(ctx context.Context, status string, limit, 
 		offset = 0
 	}
 	status = strings.TrimSpace(status)
-
-	// Automatically transition past-due pending invoices to overdue before querying.
-	if _, err := s.pool.Exec(ctx, `
-		UPDATE financial_records
-		SET status = 'overdue'
-		WHERE status = 'pending' AND due_date < CURRENT_DATE`); err != nil {
-		return nil, fmt.Errorf("mark overdue financial records: %w", err)
-	}
 
 	const q = `
 		SELECT id, invoice_number, client_name, description, currency, amount_cents, status, due_date::text, paid_at, created_at, updated_at

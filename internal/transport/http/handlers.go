@@ -27,14 +27,20 @@ type Handler struct {
 	svc   *service.AppService
 	db    ReadinessChecker
 	redis ReadinessChecker
+	s3    ReadinessChecker
 	log   *slog.Logger
 }
 
-func NewHandler(svc *service.AppService, db, rdb ReadinessChecker, log *slog.Logger) *Handler {
+func NewHandler(svc *service.AppService, db, rdb ReadinessChecker, log *slog.Logger, s3Checker ...ReadinessChecker) *Handler {
+	var s3c ReadinessChecker
+	if len(s3Checker) > 0 {
+		s3c = s3Checker[0]
+	}
 	return &Handler{
 		svc:   svc,
 		db:    db,
 		redis: rdb,
+		s3:    s3c,
 		log:   log,
 	}
 }
@@ -47,17 +53,48 @@ func (h *Handler) Readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
+	checks := map[string]string{
+		"postgres": "ok",
+		"redis":    "disabled",
+		"s3":       "disabled",
+	}
+
 	if err := h.db.Ping(ctx); err != nil {
-		WriteError(w, r, h.log, domain.ErrInternal)
+		checks["postgres"] = "unhealthy"
+		WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"status": "degraded",
+			"checks": checks,
+		})
 		return
 	}
 	if h.redis != nil {
 		if err := h.redis.Ping(ctx); err != nil {
-			WriteError(w, r, h.log, domain.ErrInternal)
+			checks["redis"] = "unhealthy"
+			WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"status": "degraded",
+				"checks": checks,
+			})
 			return
 		}
+		checks["redis"] = "ok"
 	}
-	WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	if h.s3 != nil {
+		if err := h.s3.Ping(ctx); err != nil {
+			checks["s3"] = "unhealthy"
+		} else {
+			checks["s3"] = "ok"
+		}
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{
+		"status": "ready",
+		"checks": checks,
+	})
+}
+
+func (h *Handler) Metrics(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, observability.Metrics.RenderPrometheus())
 }
 
 func (h *Handler) ListServices(w http.ResponseWriter, r *http.Request) {

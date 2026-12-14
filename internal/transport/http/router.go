@@ -24,9 +24,10 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 	r.Use(CORSMiddleware(cfg.HTTP.AllowedOrigins))
 	r.Use(AccessLogMiddleware(log))
 
-	// Liveness & Readiness Probes
+	// Liveness, Readiness & Telemetry Probes
 	r.Get("/healthz", h.Healthz)
 	r.Get("/readyz", h.Readyz)
+	r.Get("/metrics", h.Metrics)
 
 	r.Route("/api/v1", func(v1 chi.Router) {
 		// Public catalog & backend-driven CMS content

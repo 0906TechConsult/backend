@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -49,9 +50,16 @@ func runHealthcheck() error {
 	if err != nil || port < 1 || port > 65535 {
 		return fmt.Errorf("invalid HTTP_PORT: %q", portStr)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	healthURL := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) + "/readyz"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
+	if err != nil {
+		return err
+	}
 	client := &http.Client{Timeout: 3 * time.Second}
-	healthURL := fmt.Sprintf("http://127.0.0.1:%d/readyz", port)
-	resp, err := client.Get(healthURL) // #nosec G704 -- validated loopback port
+	resp, err := client.Do(req) // #nosec G704 -- validated loopback port
 	if err != nil {
 		return err
 	}

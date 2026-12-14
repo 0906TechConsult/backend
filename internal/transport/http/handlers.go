@@ -290,7 +290,7 @@ func (h *Handler) AdminListServices(w http.ResponseWriter, r *http.Request) {
 
 // AdminCreateService creates a new service offering.
 func (h *Handler) AdminCreateService(w http.ResponseWriter, r *http.Request) {
-	var in service.ServiceInput
+	var in service.OfferingInput
 	if err := decodeJSON(w, r, &in); err != nil {
 		WriteError(w, r, h.log, err)
 		return
@@ -306,7 +306,7 @@ func (h *Handler) AdminCreateService(w http.ResponseWriter, r *http.Request) {
 // AdminUpdateService updates an existing service offering.
 func (h *Handler) AdminUpdateService(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	var in service.ServiceInput
+	var in service.OfferingInput
 	if err := decodeJSON(w, r, &in); err != nil {
 		WriteError(w, r, h.log, err)
 		return

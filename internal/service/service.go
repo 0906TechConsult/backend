@@ -1,3 +1,4 @@
+// Package service implements core business workflows, validation, and caching.
 package service
 
 import (
@@ -40,8 +41,8 @@ type PresignUploadResult struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
-// ServiceInput holds validated fields for creating or updating a company service.
-type ServiceInput struct {
+// OfferingInput holds validated fields for creating or updating a company service.
+type OfferingInput struct {
 	Slug         string          `json:"slug"`
 	Title        string          `json:"title"`
 	Summary      string          `json:"summary"`
@@ -246,7 +247,7 @@ func (s *AppService) ListAllServices(ctx context.Context) ([]domain.Service, err
 }
 
 // CreateService creates a service offering and invalidates the public services cache.
-func (s *AppService) CreateService(ctx context.Context, in ServiceInput) (*domain.Service, error) {
+func (s *AppService) CreateService(ctx context.Context, in OfferingInput) (*domain.Service, error) {
 	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
 	in.Title = strings.TrimSpace(in.Title)
 	in.Summary = strings.TrimSpace(in.Summary)
@@ -269,7 +270,7 @@ func (s *AppService) CreateService(ctx context.Context, in ServiceInput) (*domai
 }
 
 // UpdateService updates an existing service and invalidates the public services cache.
-func (s *AppService) UpdateService(ctx context.Context, id string, in ServiceInput) (*domain.Service, error) {
+func (s *AppService) UpdateService(ctx context.Context, id string, in OfferingInput) (*domain.Service, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, domain.NewValidationError("invalid service id", map[string]string{"id": "must be a valid UUID"})
 	}

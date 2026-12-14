@@ -1,3 +1,4 @@
+// Package s3 provides S3/MinIO object storage presigned URLs and lifecycle helpers.
 package s3
 
 import (

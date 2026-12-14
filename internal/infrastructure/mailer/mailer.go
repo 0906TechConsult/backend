@@ -1,3 +1,4 @@
+// Package mailer renders and delivers transactional and campaign HTML emails over SMTP.
 package mailer
 
 import (

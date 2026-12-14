@@ -1,3 +1,4 @@
+// Package httptransport wires HTTP routes, middleware, and JSON handlers.
 package httptransport
 
 import (

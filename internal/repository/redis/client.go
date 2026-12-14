@@ -1,3 +1,4 @@
+// Package redis provides Redis caching, rate limiting, and token revocation storage.
 package redis
 
 import (

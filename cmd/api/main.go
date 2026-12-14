@@ -1,3 +1,4 @@
+// Package main runs the 0906 Technologies HTTP API server.
 package main
 
 import (

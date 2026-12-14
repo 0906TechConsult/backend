@@ -1,3 +1,4 @@
+// Package worker executes Asynq background jobs, outbox relay, and scheduled maintenance.
 package worker
 
 import (

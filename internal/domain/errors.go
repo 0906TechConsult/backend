@@ -1,3 +1,4 @@
+// Package domain defines core business entities, value types, and domain errors.
 package domain
 
 import (

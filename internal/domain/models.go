@@ -5,16 +5,20 @@ import (
 	"time"
 )
 
+// Role represents an RBAC user role within the enterprise portal.
 type Role string
 
+// Supported RBAC roles.
 const (
 	RoleAdmin   Role = "admin"
 	RoleStaff   Role = "staff"
 	RolePartner Role = "partner"
 )
 
+// InquiryType classifies the source or intent of a public inquiry.
 type InquiryType string
 
+// Supported inquiry types.
 const (
 	InquiryTypeInvestor         InquiryType = "investor"
 	InquiryTypeFounder          InquiryType = "founder"
@@ -23,6 +27,7 @@ const (
 	InquiryTypeGeneral          InquiryType = "general"
 )
 
+// Valid reports whether the inquiry type is one of the allowed values.
 func (t InquiryType) Valid() bool {
 	switch t {
 	case InquiryTypeInvestor, InquiryTypeFounder, InquiryTypeEnterpriseClient, InquiryTypeTraining, InquiryTypeGeneral:
@@ -32,8 +37,10 @@ func (t InquiryType) Valid() bool {
 	}
 }
 
+// InquiryStatus tracks the triage lifecycle of a business inquiry.
 type InquiryStatus string
 
+// Supported inquiry statuses.
 const (
 	InquiryStatusNew       InquiryStatus = "new"
 	InquiryStatusReviewing InquiryStatus = "reviewing"
@@ -41,6 +48,7 @@ const (
 	InquiryStatusArchived  InquiryStatus = "archived"
 )
 
+// Valid reports whether the inquiry status is one of the allowed values.
 func (s InquiryStatus) Valid() bool {
 	switch s {
 	case InquiryStatusNew, InquiryStatusReviewing, InquiryStatusContacted, InquiryStatusArchived:
@@ -50,6 +58,7 @@ func (s InquiryStatus) Valid() bool {
 	}
 }
 
+// User represents a staff, partner, or admin account.
 type User struct {
 	ID           string    `json:"id"`
 	Email        string    `json:"email"`
@@ -61,6 +70,7 @@ type User struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
+// Inquiry represents a submitted investor, founder, or client inquiry.
 type Inquiry struct {
 	ID             string          `json:"id"`
 	InquiryType    InquiryType     `json:"inquiry_type"`
@@ -78,11 +88,13 @@ type Inquiry struct {
 	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
+// InquiryWithAttachments pairs an inquiry with its uploaded attachments.
 type InquiryWithAttachments struct {
 	Inquiry
 	Attachments []Attachment `json:"attachments"`
 }
 
+// Service represents a published or draft company service offering.
 type Service struct {
 	ID           string          `json:"id"`
 	Slug         string          `json:"slug"`
@@ -95,14 +107,17 @@ type Service struct {
 	UpdatedAt    time.Time       `json:"updated_at"`
 }
 
+// AttachmentStatus tracks the upload verification state of an S3 attachment.
 type AttachmentStatus string
 
+// Supported attachment statuses.
 const (
 	AttachmentPending  AttachmentStatus = "pending"
 	AttachmentVerified AttachmentStatus = "verified"
 	AttachmentDeleted  AttachmentStatus = "deleted"
 )
 
+// Attachment represents a file uploaded via S3 presigned URL.
 type Attachment struct {
 	ID          string           `json:"id"`
 	InquiryID   *string          `json:"inquiry_id,omitempty"`
@@ -114,14 +129,17 @@ type Attachment struct {
 	CreatedAt   time.Time        `json:"created_at"`
 }
 
+// OutboxStatus tracks transactional outbox delivery state.
 type OutboxStatus string
 
+// Supported outbox statuses.
 const (
 	OutboxPending   OutboxStatus = "pending"
 	OutboxProcessed OutboxStatus = "processed"
 	OutboxFailed    OutboxStatus = "failed"
 )
 
+// OutboxEvent represents an asynchronous event persisted atomically with domain writes.
 type OutboxEvent struct {
 	ID            string          `json:"id"`
 	AggregateType string          `json:"aggregate_type"`
@@ -134,6 +152,7 @@ type OutboxEvent struct {
 	CreatedAt     time.Time       `json:"created_at"`
 }
 
+// AuditLog records an immutable security or administrative action.
 type AuditLog struct {
 	ID           string          `json:"id"`
 	ActorID      *string         `json:"actor_id,omitempty"`
@@ -146,12 +165,14 @@ type AuditLog struct {
 	CreatedAt    time.Time       `json:"created_at"`
 }
 
+// SiteSetting stores a JSON configuration document keyed by setting name.
 type SiteSetting struct {
 	Key       string          `json:"key"`
 	Value     json.RawMessage `json:"value"`
 	UpdatedAt time.Time       `json:"updated_at"`
 }
 
+// Project represents a published or draft case study.
 type Project struct {
 	ID          string          `json:"id"`
 	Slug        string          `json:"slug"`
@@ -170,6 +191,7 @@ type Project struct {
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
+// TeamMember represents a leadership or team profile entry.
 type TeamMember struct {
 	ID          string    `json:"id"`
 	FullName    string    `json:"full_name"`
@@ -183,6 +205,7 @@ type TeamMember struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+// FAQ represents a published or draft frequently asked question.
 type FAQ struct {
 	ID          string    `json:"id"`
 	Category    string    `json:"category"`
@@ -194,6 +217,7 @@ type FAQ struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+// Subscriber represents a newsletter or investor update subscriber.
 type Subscriber struct {
 	ID             string    `json:"id"`
 	Email          string    `json:"email"`
@@ -228,8 +252,10 @@ type EmailBranding struct {
 	SocialLinks       map[string]string `json:"social_links"`
 }
 
+// OnboardingStatus tracks the review lifecycle of a client onboarding registration.
 type OnboardingStatus string
 
+// Supported client onboarding statuses.
 const (
 	OnboardingPending   OnboardingStatus = "pending"
 	OnboardingReviewing OnboardingStatus = "reviewing"
@@ -237,6 +263,7 @@ const (
 	OnboardingCompleted OnboardingStatus = "completed"
 )
 
+// Valid reports whether the onboarding status is one of the allowed values.
 func (s OnboardingStatus) Valid() bool {
 	switch s {
 	case OnboardingPending, OnboardingReviewing, OnboardingActive, OnboardingCompleted:
@@ -246,6 +273,7 @@ func (s OnboardingStatus) Valid() bool {
 	}
 }
 
+// OnboardingInvite represents a single-use or time-limited client onboarding invite link.
 type OnboardingInvite struct {
 	ID           string          `json:"id"`
 	Token        string          `json:"token"`
@@ -259,6 +287,7 @@ type OnboardingInvite struct {
 	CreatedAt    time.Time       `json:"created_at"`
 }
 
+// ClientOnboarding represents a submitted client onboarding registration.
 type ClientOnboarding struct {
 	ID             string           `json:"id"`
 	InviteToken    string           `json:"invite_token,omitempty"`
@@ -279,6 +308,7 @@ type ClientOnboarding struct {
 	UpdatedAt      time.Time        `json:"updated_at"`
 }
 
+// EmailCampaign represents a bulk email campaign sent to subscribers or clients.
 type EmailCampaign struct {
 	ID              string    `json:"id"`
 	Subject         string    `json:"subject"`
@@ -294,14 +324,17 @@ type EmailCampaign struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
+// FinancialStatus tracks the payment state of an invoice or financial record.
 type FinancialStatus string
 
+// Supported financial record statuses.
 const (
 	FinancialPaid    FinancialStatus = "paid"
 	FinancialPending FinancialStatus = "pending"
 	FinancialOverdue FinancialStatus = "overdue"
 )
 
+// Valid reports whether the financial status is one of the allowed values.
 func (s FinancialStatus) Valid() bool {
 	switch s {
 	case FinancialPaid, FinancialPending, FinancialOverdue:
@@ -311,6 +344,7 @@ func (s FinancialStatus) Valid() bool {
 	}
 }
 
+// FinancialRecord represents a client invoice or billing record.
 type FinancialRecord struct {
 	ID            string          `json:"id"`
 	InvoiceNumber string          `json:"invoice_number"`

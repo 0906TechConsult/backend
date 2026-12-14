@@ -40,9 +40,9 @@ func (m *SMTPMailer) Send(ctx context.Context, msg Message) error {
 	addr := fmt.Sprintf("%s:%d", m.cfg.SMTPHost, m.cfg.SMTPPort)
 
 	var body bytes.Buffer
-	body.WriteString(fmt.Sprintf("From: %s\r\n", m.cfg.From))
-	body.WriteString(fmt.Sprintf("To: %s\r\n", msg.To))
-	body.WriteString(fmt.Sprintf("Subject: %s\r\n", sanitizeHeader(msg.Subject)))
+	fmt.Fprintf(&body, "From: %s\r\n", m.cfg.From)
+	fmt.Fprintf(&body, "To: %s\r\n", msg.To)
+	fmt.Fprintf(&body, "Subject: %s\r\n", sanitizeHeader(msg.Subject))
 	body.WriteString("MIME-Version: 1.0\r\n")
 	body.WriteString("Content-Type: text/html; charset=\"UTF-8\"\r\n\r\n")
 	body.WriteString(msg.HTML)

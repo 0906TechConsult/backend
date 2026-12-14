@@ -63,6 +63,7 @@ func (s *Store) SeedDefaultCMSContent(ctx context.Context) error {
 	return nil
 }
 
+// GetSiteSettings returns all site configuration settings keyed by setting name.
 func (s *Store) GetSiteSettings(ctx context.Context) (map[string]json.RawMessage, error) {
 	const q = `SELECT key, value FROM site_settings`
 	rows, err := s.pool.Query(ctx, q)

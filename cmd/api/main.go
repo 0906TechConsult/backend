@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -40,12 +41,17 @@ func main() {
 }
 
 func runHealthcheck() error {
-	port := os.Getenv("HTTP_PORT")
-	if port == "" {
-		port = "8080"
+	portStr := os.Getenv("HTTP_PORT")
+	if portStr == "" {
+		portStr = "8080"
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid HTTP_PORT: %q", portStr)
 	}
 	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%s/readyz", port))
+	healthURL := fmt.Sprintf("http://127.0.0.1:%d/readyz", port)
+	resp, err := client.Get(healthURL) // #nosec G704 -- validated loopback port
 	if err != nil {
 		return err
 	}

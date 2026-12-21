@@ -74,7 +74,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dev
-    command: ["go", "run", "./cmd/worker"]
+    command: ["air", "-c", ".air.worker.toml"]
     env_file:
       - .env.example
     environment:

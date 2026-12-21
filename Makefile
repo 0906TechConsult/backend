@@ -1,61 +1,75 @@
 SHELL := /bin/bash
-.PHONY: dev down logs build test test-race lint vuln fmt tidy migrate-up migrate-down docker-prod
+.DEFAULT_GOAL := help
 
-APP_NAME := 0906-backend
+COMPOSE_DEV  := docker compose -f docker-compose.dev.yml
+COMPOSE_PROD := docker compose -f docker-compose.prod.yml
 
-## Start full local development stack (API, Worker, Postgres, Redis, MinIO, Mailpit)
-dev:
-	docker compose -f docker-compose.dev.yml up --build
+.PHONY: help dev dev-up dev-down dev-logs dev-ps down logs clean \
+        build test test-race lint vuln fmt tidy migrate-up migrate-down \
+        docker-prod docker-prod-down
 
-## Stop local development stack
-down:
-	docker compose -f docker-compose.dev.yml down
+help: ## Show available Make targets
+	@awk 'BEGIN {FS = ":.*## "; printf "\nUsage:\n  make \033[36m<target>\033[0m\n\nTargets:\n"} /^[a-zA-Z0-9_-]+:.*?## / { printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-## Tail local dev logs
-logs:
-	docker compose -f docker-compose.dev.yml logs -f
+dev: ## Start local dev stack in foreground with build
+	$(COMPOSE_DEV) up --build
 
-## Build production binaries locally
-build:
+dev-up: ## Start local dev stack in background (detached)
+	$(COMPOSE_DEV) up -d --build
+
+dev-down: ## Stop local dev stack and remove networks
+	$(COMPOSE_DEV) down --remove-orphans
+
+dev-logs: ## Tail local dev stack logs
+	$(COMPOSE_DEV) logs -f
+
+dev-ps: ## Show local dev container status
+	$(COMPOSE_DEV) ps
+
+down: dev-down ## Alias for dev-down
+
+logs: dev-logs ## Alias for dev-logs
+
+clean: ## Remove all dev/prod containers, networks, volumes, images, and build artifacts
+	$(COMPOSE_DEV) down -v --rmi all --remove-orphans
+	$(COMPOSE_PROD) down -v --rmi all --remove-orphans
+	rm -rf bin/ tmp/ coverage.out
+
+build: ## Build production binaries locally (api, worker, migrate)
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/api ./cmd/api
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/worker ./cmd/worker
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/migrate ./cmd/migrate
 
-## Run unit tests
-test:
+test: ## Run unit tests
 	go test -v ./...
 
-## Run tests with Go race detector & coverage
-test-race:
+test-race: ## Run tests with Go race detector & coverage
 	go test -race -coverprofile=coverage.out ./...
 
-## Run golangci-lint (installs via go run if not present)
-lint:
+lint: ## Run golangci-lint (falls back to go vet if not installed)
 	@if command -v golangci-lint >/dev/null 2>&1; then \
 		golangci-lint run ./...; \
 	else \
 		go vet ./...; \
 	fi
 
-## Run vulnerability check
-vuln:
+vuln: ## Run govulncheck security vulnerability scan
 	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
-## Format & tidy
-fmt:
+fmt: ## Format Go source files
 	gofmt -s -w .
 
-tidy:
+tidy: ## Tidy Go module dependencies
 	go mod tidy
 
-## Run database migrations up using the embedded Go migrator
-migrate-up:
+migrate-up: ## Apply embedded SQL migrations up
 	go run ./cmd/migrate -direction=up
 
-## Rollback database migrations using the embedded Go migrator
-migrate-down:
+migrate-down: ## Rollback embedded SQL migrations down
 	go run ./cmd/migrate -direction=down
 
-## Build and start production compose stack
-docker-prod:
-	docker compose -f docker-compose.prod.yml up --build -d
+docker-prod: ## Build and start production compose stack
+	$(COMPOSE_PROD) up --build -d
+
+docker-prod-down: ## Stop production compose stack and remove networks
+	$(COMPOSE_PROD) down --remove-orphans

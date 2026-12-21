@@ -30,7 +30,7 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    image: cgr.dev/chainguard/minio:latest
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
@@ -40,18 +40,6 @@ services:
       - "9001:9001"
     volumes:
       - miniodata_dev:/data
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      - minio
-    entrypoint: >
-      /bin/sh -c "
-      sleep 3;
-      mc alias set local http://minio:9000 minioadmin minioadmin;
-      mc mb -p local/techconsult-uploads || true;
-      exit 0;
-      "
 
   mailpit:
     image: axllent/mailpit:latest
@@ -86,7 +74,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dev
-    command: ["go", "run", "./cmd/worker"]
+    command: ["air", "-c", ".air.worker.toml"]
     env_file:
       - .env.example
     environment:

@@ -4,9 +4,11 @@ tmp_dir = "tmp"
 [build]
   cmd = "go build -o ./tmp/api ./cmd/api"
   bin = "./tmp/api"
-  include_ext = ["go", "tpl", "tmpl", "html", "yaml"]
-  exclude_dir = ["tmp", "vendor", "migrations", ".git"]
+  include_ext = ["go", "tpl", "tmpl", "html", "yaml", "sql"]
+  exclude_dir = ["tmp", "vendor", ".git", "bin"]
   delay = 500
+  poll = true
+  poll_interval = 500
 
 [log]
   time = false

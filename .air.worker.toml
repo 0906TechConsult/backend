@@ -1,0 +1,17 @@
+root = "."
+tmp_dir = "tmp_worker"
+
+[build]
+  cmd = "go build -o ./tmp_worker/worker ./cmd/worker"
+  bin = "./tmp_worker/worker"
+  include_ext = ["go", "tpl", "tmpl", "html", "yaml"]
+  exclude_dir = ["tmp", "tmp_worker", "vendor", ".git", "bin"]
+  delay = 500
+  poll = true
+  poll_interval = 500
+
+[log]
+  time = false
+
+[misc]
+  clean_on_exit = true

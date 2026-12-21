@@ -1,6 +1,7 @@
 # Binaries and build artifacts
 /bin/
 /tmp/
+/tmp_worker/
 *.exe
 *.exe~
 *.dll

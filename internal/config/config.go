@@ -28,7 +28,6 @@ type Config struct {
 // BootstrapConfig controls startup migrations and initial data/admin seeding.
 type BootstrapConfig struct {
 	AutoMigrate   bool
-	SeedServices  bool
 	AdminEmail    string
 	AdminPassword string
 	AdminName     string
@@ -183,7 +182,6 @@ func Load() (*Config, error) {
 		},
 		Bootstrap: BootstrapConfig{
 			AutoMigrate:   getBool("AUTO_MIGRATE", true),
-			SeedServices:  getBool("SEED_SERVICES", true),
 			AdminEmail:    getEnv("BOOTSTRAP_ADMIN_EMAIL", ""),
 			AdminPassword: getEnv("BOOTSTRAP_ADMIN_PASSWORD", ""),
 			AdminName:     getEnv("BOOTSTRAP_ADMIN_NAME", "0906 Admin"),

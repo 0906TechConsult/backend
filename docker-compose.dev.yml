@@ -1,6 +1,9 @@
+name: 0906-tech-backend
+
 services:
   postgres:
     image: postgres:17-alpine
+    container_name: 0906-postgres-dev
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -18,6 +21,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    container_name: 0906-redis-dev
     command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "6379:6379"
@@ -31,6 +35,7 @@ services:
 
   minio:
     image: cgr.dev/chainguard/minio:latest
+    container_name: 0906-minio-dev
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
@@ -43,6 +48,7 @@ services:
 
   mailpit:
     image: axllent/mailpit:latest
+    container_name: 0906-mailpit-dev
     ports:
       - "1025:1025"
       - "8025:8025"
@@ -51,6 +57,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dev
+    container_name: 0906-api-dev
     ports:
       - "8080:8080"
     env_file:
@@ -74,6 +81,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dev
+    container_name: 0906-worker-dev
     command: ["air", "-c", ".air.worker.toml"]
     env_file:
       - .env.example
@@ -95,3 +103,7 @@ volumes:
   pgdata_dev:
   redisdata_dev:
   miniodata_dev:
+
+networks:
+  default:
+    name: 0906-tech-backend-net

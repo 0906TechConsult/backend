@@ -355,6 +355,64 @@ func (h *Handler) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, u)
 }
 
+// Register handles public staff account registration (via invite code or pending admin approval).
+func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
+	var in service.RegisterStaffInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	u, err := h.svc.RegisterStaffAccount(r.Context(), in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	if u.IsActive {
+		pair, err := h.svc.Login(r.Context(), u.Email, in.Password)
+		if err == nil {
+			WriteJSON(w, http.StatusCreated, pair)
+			return
+		}
+	}
+	WriteJSON(w, http.StatusCreated, map[string]any{
+		"user":             u,
+		"pending_approval": !u.IsActive,
+		"message":          "Account registered and pending administrator approval.",
+	})
+}
+
+// AdminListStaffInvites returns recent single-use staff registration invites.
+func (h *Handler) AdminListStaffInvites(w http.ResponseWriter, r *http.Request) {
+	invites, err := h.svc.ListStaffInvites(r.Context())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"invites": invites})
+}
+
+// AdminCreateStaffInvite generates a single-use staff invite code for a target email & role.
+func (h *Handler) AdminCreateStaffInvite(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email string      `json:"email"`
+		Role  domain.Role `json:"role"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	adminID := observability.ActorIDFromContext(r.Context())
+	rawCode, inv, err := h.svc.CreateStaffInvite(r.Context(), adminID, body.Email, body.Role)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, map[string]any{
+		"invite_code": rawCode,
+		"invite":      inv,
+	})
+}
+
 // AdminListAuditLogs returns paginated immutable audit log entries.
 func (h *Handler) AdminListAuditLogs(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)

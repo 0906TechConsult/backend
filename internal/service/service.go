@@ -59,6 +59,15 @@ type CreateUserInput struct {
 	Role     domain.Role `json:"role"`
 }
 
+// RegisterStaffInput holds validated fields for staff self-registration or invite-based sign-up.
+type RegisterStaffInput struct {
+	FullName   string      `json:"full_name"`
+	Email      string      `json:"email"`
+	Password   string      `json:"password"`
+	Role       domain.Role `json:"role"`
+	InviteCode string      `json:"invite_code"`
+}
+
 // TokenPair holds issued access/refresh tokens and the authenticated user profile.
 type TokenPair struct {
 	AccessToken  string       `json:"access_token"`
@@ -350,11 +359,12 @@ func (s *AppService) ListUsers(ctx context.Context, limit, offset int) ([]domain
 func (s *AppService) CreateUser(ctx context.Context, in CreateUserInput) (*domain.User, error) {
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 	in.FullName = strings.TrimSpace(in.FullName)
+	in.Role = RoleFromString(string(in.Role))
 	if _, err := mail.ParseAddress(in.Email); err != nil || in.FullName == "" || len(in.Password) < 10 {
 		return nil, domain.NewValidationError("valid email, full_name, and password (>= 10 chars) are required", nil)
 	}
-	if in.Role != domain.RoleAdmin && in.Role != domain.RoleStaff && in.Role != domain.RolePartner {
-		return nil, domain.NewValidationError("role must be admin, staff, or partner", nil)
+	if !in.Role.Valid() {
+		return nil, domain.NewValidationError("role must be admin, account_manager, support, staff, or partner", nil)
 	}
 	hash, err := security.HashPassword(in.Password)
 	if err != nil {
@@ -371,6 +381,130 @@ func (s *AppService) CreateUser(ctx context.Context, in CreateUserInput) (*domai
 		return nil, err
 	}
 	return u, nil
+}
+
+// RegisterStaffAccount registers a new staff account via admin invite code (auto-activated)
+// or open sign-up (pending admin approval). Self-registration as admin or partner requires an invite.
+func (s *AppService) RegisterStaffAccount(ctx context.Context, in RegisterStaffInput) (*domain.User, error) {
+	fields := make(map[string]string)
+
+	in.FullName = strings.TrimSpace(in.FullName)
+	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
+	in.InviteCode = strings.TrimSpace(in.InviteCode)
+	in.Role = RoleFromString(string(in.Role))
+
+	if len(in.FullName) < 2 || len(in.FullName) > 120 {
+		fields["full_name"] = "must be between 2 and 120 characters"
+	}
+	if _, err := mail.ParseAddress(in.Email); err != nil {
+		fields["email"] = "must be a valid email address"
+	}
+	if len(in.Password) < 10 {
+		fields["password"] = "must be at least 10 characters"
+	}
+
+	if in.InviteCode == "" {
+		switch in.Role {
+		case domain.RoleAccountManager, domain.RoleSupport, domain.RoleStaff:
+		default:
+			fields["role"] = "must be one of: account_manager, support, staff"
+		}
+	}
+
+	if len(fields) > 0 {
+		return nil, domain.NewValidationError("invalid registration payload", fields)
+	}
+
+	assignedRole := in.Role
+	isActive := false
+	var invite *domain.StaffInvite
+
+	if in.InviteCode != "" {
+		if s.store == nil {
+			return nil, domain.ErrInternal
+		}
+		tokenHash := security.HashToken(in.InviteCode)
+		var err error
+		invite, err = s.store.GetValidStaffInviteByTokenHash(ctx, tokenHash)
+		if err != nil {
+			return nil, err
+		}
+		if invite.Email != "" && !strings.EqualFold(invite.Email, in.Email) {
+			return nil, domain.NewValidationError("invite code does not match email address", map[string]string{
+				"invite_code": "issued for a different email address",
+			})
+		}
+		assignedRole = invite.Role
+		isActive = true
+	}
+
+	hash, err := security.HashPassword(in.Password)
+	if err != nil {
+		return nil, err
+	}
+
+	u := &domain.User{
+		Email:        in.Email,
+		FullName:     in.FullName,
+		PasswordHash: hash,
+		Role:         assignedRole,
+		IsActive:     isActive,
+	}
+	if err := s.store.CreateUser(ctx, u); err != nil {
+		return nil, err
+	}
+
+	if invite != nil {
+		if err := s.store.MarkStaffInviteUsed(ctx, invite.ID); err != nil {
+			return nil, err
+		}
+	}
+
+	return u, nil
+}
+
+// CreateStaffInvite generates a single-use staff registration invite code (valid for 7 days).
+func (s *AppService) CreateStaffInvite(ctx context.Context, adminID, email string, role domain.Role) (string, *domain.StaffInvite, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	role = RoleFromString(string(role))
+
+	fields := make(map[string]string)
+	if _, err := mail.ParseAddress(email); err != nil {
+		fields["email"] = "must be a valid email address"
+	}
+	if !role.Valid() {
+		fields["role"] = "must be one of: admin, account_manager, support, staff, partner"
+	}
+	if len(fields) > 0 {
+		return "", nil, domain.NewValidationError("invalid staff invite payload", fields)
+	}
+
+	rawCode, err := security.RandomToken(24)
+	if err != nil {
+		return "", nil, err
+	}
+
+	var invitedBy *string
+	if adminID != "" {
+		invitedBy = &adminID
+	}
+
+	inv := &domain.StaffInvite{
+		Email:     email,
+		Role:      role,
+		TokenHash: security.HashToken(rawCode),
+		InvitedBy: invitedBy,
+		ExpiresAt: time.Now().UTC().Add(7 * 24 * time.Hour),
+	}
+	if err := s.store.CreateStaffInvite(ctx, inv); err != nil {
+		return "", nil, err
+	}
+	return rawCode, inv, nil
+}
+
+// ListStaffInvites returns recent staff registration invites.
+func (s *AppService) ListStaffInvites(ctx context.Context) ([]domain.StaffInvite, error) {
+	return s.store.ListStaffInvites(ctx)
 }
 
 // ListAuditLogs returns recent immutable audit log records.

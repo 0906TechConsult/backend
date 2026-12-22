@@ -308,8 +308,8 @@ func (s *AppService) UpdateUserStatusAndRole(ctx context.Context, actorID, userI
 	if _, err := uuid.Parse(userID); err != nil {
 		return nil, domain.NewValidationError("invalid user id", map[string]string{"id": "must be a valid UUID"})
 	}
-	if role != domain.RoleAdmin && role != domain.RoleStaff && role != domain.RolePartner {
-		return nil, domain.NewValidationError("role must be admin, staff, or partner", nil)
+	if !role.Valid() {
+		return nil, domain.NewValidationError("role must be admin, account_manager, support, staff, or partner", nil)
 	}
 	if actorID != "" && actorID == userID && (!isActive || role != domain.RoleAdmin) {
 		return nil, domain.NewValidationError("cannot deactivate or demote your own admin account", map[string]string{

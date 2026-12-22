@@ -549,18 +549,22 @@ func (s *AppService) sendWhatsAppText(ctx context.Context, toWaID, text string) 
 func generateAutomatedConciergeReply(input string) (string, bool) {
 	q := strings.ToLower(strings.TrimSpace(input))
 	switch {
+	case strings.Contains(q, "e-commerce") || strings.Contains(q, "ecommerce") || strings.Contains(q, "store") || strings.Contains(q, "shop") || strings.Contains(q, "marketplace") || strings.Contains(q, "checkout"):
+		return "We build custom e-commerce platforms with product catalogs, inventory & order management, and secure payment integrations (Paystack, Flutterwave, Stripe). Would you like to share what you're selling and whether you also need a mobile app or delivery tracking?", true
 	case strings.Contains(q, "mobile") || strings.Contains(q, "ios") || strings.Contains(q, "android") || strings.Contains(q, "app"):
-		return "We build standalone iOS & Android apps (or connect them directly to your existing website/CRM) with App Store & Google Play publishing. Would you like to share your email or WhatsApp so our team can scope this with you?", true
-	case strings.Contains(q, "web") || strings.Contains(q, "portal") || strings.Contains(q, "e-learning") || strings.Contains(q, "website"):
-		return "We design and build fast company websites, customer portals, and custom e-learning platforms with 100% client ownership. Click 'Connect to Live Agent' below if you'd like a walkthrough or quote.", true
-	case strings.Contains(q, "automat") || strings.Contains(q, "workflow") || strings.Contains(q, "email") || strings.Contains(q, "marketing"):
-		return "We connect your business tools, automate customer follow-ups, and set up structured email marketing journeys. Shall I connect you to a specialist right now?", true
-	case strings.Contains(q, "price") || strings.Contains(q, "cost") || strings.Contains(q, "quote") || strings.Contains(q, "timeline") || strings.Contains(q, "how long"):
-		return "Every engagement starts with a short discovery call, followed by a fixed milestone plan, timeline, and transparent quote upfront. Share your contact details via 'Connect to Live Agent' and we'll respond within one business day.", true
-	case strings.Contains(q, "human") || strings.Contains(q, "agent") || strings.Contains(q, "support") || strings.Contains(q, "talk") || strings.Contains(q, "live"):
-		return "Of course! Click 'Connect to Live Agent' below (or 'Continue on WhatsApp') to reach our team directly.", true
+		return "We develop standalone iOS & Android mobile apps—or connect them seamlessly to your existing website or backend—with full App Store and Google Play deployment. What core features does your mobile app need?", true
+	case strings.Contains(q, "e-learning") || strings.Contains(q, "elearning") || strings.Contains(q, "lms") || strings.Contains(q, "course") || strings.Contains(q, "portal") || strings.Contains(q, "dashboard"):
+		return "We build custom client and e-learning portals with structured learner onboarding, course delivery, and member management. Are you looking to launch a new portal or upgrade an existing system?", true
+	case strings.Contains(q, "web") || strings.Contains(q, "site") || strings.Contains(q, "redesign"):
+		return "We design and engineer fast, mobile-ready company websites and web applications tailored for credibility and conversion, with 100% client ownership. Are you building from scratch or redesigning an existing site?", true
+	case strings.Contains(q, "automat") || strings.Contains(q, "workflow") || strings.Contains(q, "crm") || strings.Contains(q, "email") || strings.Contains(q, "marketing"):
+		return "We connect your internal tools, automate client follow-ups and reporting, and integrate structured email marketing workflows. Which manual processes are slowing your team down most right now?", true
+	case strings.Contains(q, "price") || strings.Contains(q, "cost") || strings.Contains(q, "quote") || strings.Contains(q, "budget") || strings.Contains(q, "timeline") || strings.Contains(q, "how long"):
+		return "Every engagement begins with a focused discovery call to align on scope, after which we provide a clear milestone plan and tailored proposal. Connect with our team below whenever you're ready to schedule.", true
+	case strings.Contains(q, "human") || strings.Contains(q, "agent") || strings.Contains(q, "support") || strings.Contains(q, "talk") || strings.Contains(q, "live") || strings.Contains(q, "speak"):
+		return "We'd be glad to connect you directly with our team. Use the option below to start a live conversation or continue on WhatsApp.", true
 	default:
-		return "Thanks for reaching out to 0906 Technologies. Tell us a bit about what your organization wants to build or automate, or click 'Connect to Live Agent' below to speak with our team directly.", false
+		return "Thanks for reaching out to 0906 Technologies. Tell us a bit about what your organization wants to build or improve, and our team can guide you on the right approach.", false
 	}
 }
 

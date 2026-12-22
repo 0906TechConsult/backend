@@ -71,6 +71,8 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 		v1.Route("/auth", func(auth chi.Router) {
 			auth.With(RateLimitMiddleware(rdb, log, "auth", cfg.Rate.AuthRPM)).
 				Post("/login", h.Login)
+			auth.With(RateLimitMiddleware(rdb, log, "auth_register", cfg.Rate.AuthRPM)).
+				Post("/register", h.Register)
 			auth.With(RateLimitMiddleware(rdb, log, "auth_refresh", cfg.Rate.AuthRPM)).
 				Post("/refresh", h.Refresh)
 			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
@@ -79,9 +81,9 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				Get("/me", h.AuthMe)
 		})
 
-		// Protected Admin / Staff / Partner Portal
+		// Protected Admin / Account Manager / Support / Staff / Partner Portal
 		v1.Route("/admin", func(admin chi.Router) {
-			admin.Use(AuthMiddleware(cfg.Security.JWTSecret, rdb, log, domain.RoleAdmin, domain.RoleStaff, domain.RolePartner))
+			admin.Use(AuthMiddleware(cfg.Security.JWTSecret, rdb, log, domain.RoleAdmin, domain.RoleAccountManager, domain.RoleSupport, domain.RoleStaff, domain.RolePartner))
 			admin.Get("/inquiries", h.AdminListInquiries)
 			admin.Get("/inquiries/{id}", h.AdminGetInquiry)
 			admin.Patch("/inquiries/{id}/status", h.AdminUpdateInquiryStatus)
@@ -93,12 +95,25 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 			admin.Get("/faqs", h.AdminListFAQs)
 			admin.Get("/audit-logs", h.AdminListAuditLogs)
 
-			// Live Support & WhatsApp Inbox (accessible to Admin, Staff, and Partner)
+			// Live Support & WhatsApp Inbox (accessible to Admin, Account Manager, Support, Staff, Partner)
 			admin.Get("/chat/conversations", h.AdminListChatConversations)
 			admin.Get("/chat/conversations/{id}", h.AdminGetChatConversation)
 			admin.Post("/chat/conversations/{id}/reply", h.AdminReplyChat)
 			admin.Patch("/chat/conversations/{id}", h.AdminUpdateChatStatus)
 			admin.Get("/chat/stream", h.AdminStreamChat)
+
+			// Account Manager + Admin CRM & Growth Operations
+			admin.Group(func(am chi.Router) {
+				am.Use(RequireRole(log, domain.RoleAdmin, domain.RoleAccountManager))
+				am.Get("/subscribers", h.AdminListSubscribers)
+				am.Get("/onboarding", h.AdminListOnboardings)
+				am.Post("/onboarding", h.AdminCreateOnboarding)
+				am.Patch("/onboarding/{id}/status", h.AdminUpdateOnboardingStatus)
+				am.Get("/onboarding/invites", h.AdminListOnboardingInvites)
+				am.Post("/onboarding/invites", h.AdminCreateOnboardingInvite)
+				am.Get("/campaigns", h.AdminListEmailCampaigns)
+				am.Post("/campaigns/send", h.AdminSendEmailCampaign)
+			})
 
 			// Strict Admin-only mutations (reuses verified context role without re-parsing JWT)
 			admin.Group(func(strict chi.Router) {
@@ -109,6 +124,8 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				strict.Get("/users", h.AdminListUsers)
 				strict.Post("/users", h.AdminCreateUser)
 				strict.Patch("/users/{id}", h.AdminUpdateUser)
+				strict.Get("/staff-invites", h.AdminListStaffInvites)
+				strict.Post("/staff-invites", h.AdminCreateStaffInvite)
 				strict.Put("/site-settings/{key}", h.AdminUpsertSiteSetting)
 				strict.Post("/projects", h.AdminCreateProject)
 				strict.Patch("/projects/{id}", h.AdminUpdateProject)
@@ -119,14 +136,6 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				strict.Post("/faqs", h.AdminCreateFAQ)
 				strict.Patch("/faqs/{id}", h.AdminUpdateFAQ)
 				strict.Delete("/faqs/{id}", h.AdminDeleteFAQ)
-				strict.Get("/subscribers", h.AdminListSubscribers)
-				strict.Get("/onboarding", h.AdminListOnboardings)
-				strict.Post("/onboarding", h.AdminCreateOnboarding)
-				strict.Patch("/onboarding/{id}/status", h.AdminUpdateOnboardingStatus)
-				strict.Get("/onboarding/invites", h.AdminListOnboardingInvites)
-				strict.Post("/onboarding/invites", h.AdminCreateOnboardingInvite)
-				strict.Get("/campaigns", h.AdminListEmailCampaigns)
-				strict.Post("/campaigns/send", h.AdminSendEmailCampaign)
 				strict.Get("/financials", h.AdminListFinancials)
 				strict.Post("/financials", h.AdminCreateFinancial)
 				strict.Patch("/financials/{id}/status", h.AdminUpdateFinancialStatus)

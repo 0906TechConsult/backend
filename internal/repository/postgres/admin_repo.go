@@ -447,3 +447,75 @@ func (s *Store) MarkAttachmentDeleted(ctx context.Context, id string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE attachments SET status = 'deleted' WHERE id = $1`, id)
 	return err
 }
+
+// CreateStaffInvite persists a new single-use staff registration invite.
+func (s *Store) CreateStaffInvite(ctx context.Context, inv *domain.StaffInvite) error {
+	const q = `
+		INSERT INTO staff_invites (email, role, token_hash, invited_by, expires_at)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id, created_at`
+	err := s.pool.QueryRow(ctx, q, inv.Email, string(inv.Role), inv.TokenHash, inv.InvitedBy, inv.ExpiresAt).
+		Scan(&inv.ID, &inv.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("insert staff invite: %w", err)
+	}
+	return nil
+}
+
+// GetValidStaffInviteByTokenHash looks up an unused, unexpired staff invite by its SHA-256 token hash.
+func (s *Store) GetValidStaffInviteByTokenHash(ctx context.Context, tokenHash string) (*domain.StaffInvite, error) {
+	const q = `
+		SELECT id, email, role, token_hash, invited_by, expires_at, used_at, created_at
+		FROM staff_invites
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()`
+	var inv domain.StaffInvite
+	var role string
+	err := s.pool.QueryRow(ctx, q, tokenHash).Scan(
+		&inv.ID, &inv.Email, &role, &inv.TokenHash, &inv.InvitedBy, &inv.ExpiresAt, &inv.UsedAt, &inv.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.NewValidationError("invalid or expired invite code", map[string]string{
+				"invite_code": "invalid, already used, or expired",
+			})
+		}
+		return nil, fmt.Errorf("get staff invite: %w", err)
+	}
+	inv.Role = domain.Role(role)
+	return &inv, nil
+}
+
+// MarkStaffInviteUsed marks a staff invite as consumed.
+func (s *Store) MarkStaffInviteUsed(ctx context.Context, id string) error {
+	const q = `UPDATE staff_invites SET used_at = NOW() WHERE id = $1 AND used_at IS NULL`
+	_, err := s.pool.Exec(ctx, q, id)
+	return err
+}
+
+// ListStaffInvites returns recent staff registration invites for admin review.
+func (s *Store) ListStaffInvites(ctx context.Context) ([]domain.StaffInvite, error) {
+	const q = `
+		SELECT id, email, role, token_hash, invited_by, expires_at, used_at, created_at
+		FROM staff_invites
+		ORDER BY created_at DESC
+		LIMIT 100`
+	rows, err := s.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list staff invites: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.StaffInvite, 0)
+	for rows.Next() {
+		var inv domain.StaffInvite
+		var role string
+		if err := rows.Scan(
+			&inv.ID, &inv.Email, &role, &inv.TokenHash, &inv.InvitedBy, &inv.ExpiresAt, &inv.UsedAt, &inv.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan staff invite: %w", err)
+		}
+		inv.Role = domain.Role(role)
+		out = append(out, inv)
+	}
+	return out, rows.Err()
+}

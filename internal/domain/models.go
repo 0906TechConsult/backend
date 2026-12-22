@@ -10,10 +10,22 @@ type Role string
 
 // Supported RBAC roles.
 const (
-	RoleAdmin   Role = "admin"
-	RoleStaff   Role = "staff"
-	RolePartner Role = "partner"
+	RoleAdmin          Role = "admin"
+	RoleAccountManager Role = "account_manager"
+	RoleSupport        Role = "support"
+	RoleStaff          Role = "staff"
+	RolePartner        Role = "partner"
 )
+
+// Valid reports whether the role is one of the allowed enterprise RBAC roles.
+func (r Role) Valid() bool {
+	switch r {
+	case RoleAdmin, RoleAccountManager, RoleSupport, RoleStaff, RolePartner:
+		return true
+	default:
+		return false
+	}
+}
 
 // InquiryType classifies the source or intent of a public inquiry.
 type InquiryType string
@@ -68,6 +80,18 @@ type User struct {
 	IsActive     bool      `json:"is_active"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// StaffInvite represents an admin-issued single-use staff registration invite.
+type StaffInvite struct {
+	ID        string     `json:"id"`
+	Email     string     `json:"email"`
+	Role      Role       `json:"role"`
+	TokenHash string     `json:"-"`
+	InvitedBy *string    `json:"invited_by,omitempty"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	UsedAt    *time.Time `json:"used_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 // Inquiry represents a submitted investor, founder, or client inquiry.

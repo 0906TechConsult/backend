@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// CreateManagedPlatform inserts a new managed client platform.
 func (s *Store) CreateManagedPlatform(ctx context.Context, p *domain.ManagedPlatform) error {
 	emails := p.AlertEmails
 	if len(emails) == 0 {
@@ -28,6 +29,7 @@ func (s *Store) CreateManagedPlatform(ctx context.Context, p *domain.ManagedPlat
 	).Scan(&p.ID, &p.LastUptimePct, &p.CreatedAt, &p.UpdatedAt)
 }
 
+// ListManagedPlatforms returns all managed client platforms.
 func (s *Store) ListManagedPlatforms(ctx context.Context) ([]domain.ManagedPlatform, error) {
 	const q = `
 		SELECT id, client_name, project_id, base_url, health_path, probe_interval_sec,
@@ -57,6 +59,7 @@ func (s *Store) ListManagedPlatforms(ctx context.Context) ([]domain.ManagedPlatf
 	return out, rows.Err()
 }
 
+// GetManagedPlatformByID fetches a managed platform by ID.
 func (s *Store) GetManagedPlatformByID(ctx context.Context, id string) (*domain.ManagedPlatform, error) {
 	const q = `
 		SELECT id, client_name, project_id, base_url, health_path, probe_interval_sec,
@@ -80,6 +83,7 @@ func (s *Store) GetManagedPlatformByID(ctx context.Context, id string) (*domain.
 	return &p, nil
 }
 
+// GetManagedPlatformByPortalTokenHash fetches a managed platform by its hashed portal token.
 func (s *Store) GetManagedPlatformByPortalTokenHash(ctx context.Context, tokenHash string) (*domain.ManagedPlatform, error) {
 	const q = `
 		SELECT id, client_name, project_id, base_url, health_path, probe_interval_sec,
@@ -103,6 +107,7 @@ func (s *Store) GetManagedPlatformByPortalTokenHash(ctx context.Context, tokenHa
 	return &p, nil
 }
 
+// CreateSubscriptionPlan inserts a new subscription plan.
 func (s *Store) CreateSubscriptionPlan(ctx context.Context, plan *domain.SubscriptionPlan) error {
 	features := plan.Features
 	if len(features) == 0 {
@@ -124,6 +129,7 @@ func (s *Store) CreateSubscriptionPlan(ctx context.Context, plan *domain.Subscri
 	return nil
 }
 
+// ListSubscriptionPlans returns all subscription plans ordered by price.
 func (s *Store) ListSubscriptionPlans(ctx context.Context) ([]domain.SubscriptionPlan, error) {
 	const q = `
 		SELECT id, slug, name, currency, amount_cents, billing_interval, features, is_active, created_at, updated_at
@@ -146,6 +152,7 @@ func (s *Store) ListSubscriptionPlans(ctx context.Context) ([]domain.Subscriptio
 	return out, rows.Err()
 }
 
+// CreateClientSubscription inserts a new client subscription.
 func (s *Store) CreateClientSubscription(ctx context.Context, sub *domain.ClientSubscription) error {
 	features := sub.EnabledFeatures
 	if len(features) == 0 {
@@ -163,6 +170,7 @@ func (s *Store) CreateClientSubscription(ctx context.Context, sub *domain.Client
 	).Scan(&sub.ID, &sub.CreatedAt, &sub.UpdatedAt)
 }
 
+// ListClientSubscriptions returns all client subscriptions.
 func (s *Store) ListClientSubscriptions(ctx context.Context) ([]domain.ClientSubscription, error) {
 	const q = `
 		SELECT id, client_name, client_email, plan_id, platform_id, gateway, external_subscription_id,
@@ -192,6 +200,7 @@ func (s *Store) ListClientSubscriptions(ctx context.Context) ([]domain.ClientSub
 	return out, rows.Err()
 }
 
+// GetSubscriptionByPlatformID returns the latest subscription for a managed platform.
 func (s *Store) GetSubscriptionByPlatformID(ctx context.Context, platformID string) (*domain.ClientSubscription, error) {
 	const q = `
 		SELECT id, client_name, client_email, plan_id, platform_id, gateway, external_subscription_id,
@@ -292,12 +301,14 @@ func (s *Store) ListSubscriptionsDueForDunning(ctx context.Context, limit int) (
 	return out, rows.Err()
 }
 
+// AdvanceSubscriptionDunning updates a subscription's dunning step, status, and next reminder timestamp.
 func (s *Store) AdvanceSubscriptionDunning(ctx context.Context, subID string, nextStep int, nextStatus domain.SubscriptionStatus, nextAt *time.Time) error {
 	const q = `UPDATE client_subscriptions SET dunning_step = $2, status = $3, dunning_next_at = $4 WHERE id = $1`
 	_, err := s.pool.Exec(ctx, q, subID, nextStep, string(nextStatus), nextAt)
 	return err
 }
 
+// UpdateSubscriptionStatus updates a client subscription's status.
 func (s *Store) UpdateSubscriptionStatus(ctx context.Context, subID string, nextStatus domain.SubscriptionStatus) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE client_subscriptions
@@ -436,6 +447,7 @@ func (s *Store) ResolveOpenIncidentsWithOutbox(ctx context.Context, platformID, 
 	return len(resolved), nil
 }
 
+// ListIncidentTickets returns incident tickets filtered optionally by platform and status.
 func (s *Store) ListIncidentTickets(ctx context.Context, platformID, status string) ([]domain.IncidentTicket, error) {
 	const q = `
 		SELECT id, ticket_number, platform_id, severity, status, title, reason, detected_at, resolved_at, client_notified_at, created_at, updated_at
@@ -464,6 +476,7 @@ func (s *Store) ListIncidentTickets(ctx context.Context, platformID, status stri
 	return out, rows.Err()
 }
 
+// CreateWorkLog inserts a behind-the-scenes engineering work log entry.
 func (s *Store) CreateWorkLog(ctx context.Context, w *domain.EngineeringWorkLog) error {
 	const q = `
 		INSERT INTO engineering_work_logs (
@@ -477,6 +490,7 @@ func (s *Store) CreateWorkLog(ctx context.Context, w *domain.EngineeringWorkLog)
 	).Scan(&w.ID, &w.CreatedAt)
 }
 
+// ListWorkLogsByPlatform returns engineering work logs for a platform.
 func (s *Store) ListWorkLogsByPlatform(ctx context.Context, platformID string, clientOnly bool, limit int) ([]domain.EngineeringWorkLog, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 30
@@ -508,6 +522,7 @@ func (s *Store) ListWorkLogsByPlatform(ctx context.Context, platformID string, c
 	return out, rows.Err()
 }
 
+// UpsertPlatformDailyMetrics records or accumulates daily platform uptime and resource metrics.
 func (s *Store) UpsertPlatformDailyMetrics(ctx context.Context, m *domain.PlatformMetricsDaily) error {
 	const q = `
 		INSERT INTO platform_metrics_daily (
@@ -587,6 +602,7 @@ func (s *Store) BuildPlainEnglishReportSummary(ctx context.Context, platformID s
 	return sum, nil
 }
 
+// CreateClientReport persists a generated client accountability report.
 func (s *Store) CreateClientReport(ctx context.Context, r *domain.ClientReport) error {
 	sumBytes, err := json.Marshal(r.Summary)
 	if err != nil {
@@ -601,6 +617,7 @@ func (s *Store) CreateClientReport(ctx context.Context, r *domain.ClientReport) 
 	).Scan(&r.ID, &r.CreatedAt)
 }
 
+// GetClientReportByID fetches a client accountability report by ID.
 func (s *Store) GetClientReportByID(ctx context.Context, id string) (*domain.ClientReport, error) {
 	const q = `
 		SELECT id, client_name, client_email, platform_id, period_start, period_end, summary, pdf_s3_key, sent_at, created_at
@@ -622,6 +639,7 @@ func (s *Store) GetClientReportByID(ctx context.Context, id string) (*domain.Cli
 	return &r, nil
 }
 
+// ListClientReportsByPlatform returns recent accountability reports for a platform.
 func (s *Store) ListClientReportsByPlatform(ctx context.Context, platformID string, limit int) ([]domain.ClientReport, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 12

@@ -86,6 +86,7 @@ func (h *Handler) GetClientPortalStatus(w http.ResponseWriter, r *http.Request) 
 	WriteJSON(w, http.StatusOK, res)
 }
 
+// AdminListPlatforms returns all managed client platforms.
 func (h *Handler) AdminListPlatforms(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListManagedPlatforms(r.Context())
 	if err != nil {
@@ -95,6 +96,7 @@ func (h *Handler) AdminListPlatforms(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"platforms": items})
 }
 
+// AdminCreatePlatform registers a new managed client platform.
 func (h *Handler) AdminCreatePlatform(w http.ResponseWriter, r *http.Request) {
 	var in service.CreatePlatformInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -109,6 +111,7 @@ func (h *Handler) AdminCreatePlatform(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, res)
 }
 
+// AdminListPlans returns all subscription plans.
 func (h *Handler) AdminListPlans(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListSubscriptionPlans(r.Context())
 	if err != nil {
@@ -118,6 +121,7 @@ func (h *Handler) AdminListPlans(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"plans": items})
 }
 
+// AdminCreatePlan creates a new subscription plan.
 func (h *Handler) AdminCreatePlan(w http.ResponseWriter, r *http.Request) {
 	var in service.CreatePlanInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -132,6 +136,7 @@ func (h *Handler) AdminCreatePlan(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, res)
 }
 
+// AdminListSubscriptions returns all client subscriptions.
 func (h *Handler) AdminListSubscriptions(w http.ResponseWriter, r *http.Request) {
 	items, err := h.svc.ListClientSubscriptions(r.Context())
 	if err != nil {
@@ -141,6 +146,7 @@ func (h *Handler) AdminListSubscriptions(w http.ResponseWriter, r *http.Request)
 	WriteJSON(w, http.StatusOK, map[string]any{"subscriptions": items})
 }
 
+// AdminCreateSubscription creates a new client subscription.
 func (h *Handler) AdminCreateSubscription(w http.ResponseWriter, r *http.Request) {
 	var in service.CreateSubscriptionInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -155,6 +161,7 @@ func (h *Handler) AdminCreateSubscription(w http.ResponseWriter, r *http.Request
 	WriteJSON(w, http.StatusCreated, res)
 }
 
+// AdminListIncidents returns incident tickets filtered by platform or status.
 func (h *Handler) AdminListIncidents(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	items, err := h.svc.ListIncidentTickets(r.Context(), q.Get("platform_id"), q.Get("status"))
@@ -165,6 +172,7 @@ func (h *Handler) AdminListIncidents(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"incidents": items})
 }
 
+// AdminCreateWorkLog records a manual behind-the-scenes engineering work log entry.
 func (h *Handler) AdminCreateWorkLog(w http.ResponseWriter, r *http.Request) {
 	var in service.CreateWorkLogInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -187,6 +195,7 @@ type generateReportRequest struct {
 	SendEmail   bool   `json:"send_email"`
 }
 
+// AdminGenerateReport builds and stores a plain-English client accountability report PDF.
 func (h *Handler) AdminGenerateReport(w http.ResponseWriter, r *http.Request) {
 	var req generateReportRequest
 	if err := decodeJSON(w, r, &req); err != nil {

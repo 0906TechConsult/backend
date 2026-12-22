@@ -29,6 +29,7 @@ type ApprovalRequest struct {
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
+// CreateApprovalRequest inserts a new governance approval request.
 func (s *Store) CreateApprovalRequest(ctx context.Context, req *ApprovalRequest) error {
 	if len(req.Payload) == 0 {
 		req.Payload = json.RawMessage(`{}`)
@@ -41,6 +42,7 @@ func (s *Store) CreateApprovalRequest(ctx context.Context, req *ApprovalRequest)
 		Scan(&req.ID, &req.Status, &req.CreatedAt, &req.UpdatedAt)
 }
 
+// ListApprovalRequests returns governance approval requests filtered optionally by status.
 func (s *Store) ListApprovalRequests(ctx context.Context, status string, limit int) ([]ApprovalRequest, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -75,6 +77,7 @@ func (s *Store) ListApprovalRequests(ctx context.Context, status string, limit i
 	return out, rows.Err()
 }
 
+// ReviewApprovalRequest records a super_admin decision on a pending approval request.
 func (s *Store) ReviewApprovalRequest(ctx context.Context, id, reviewerID, decision, note string) (*ApprovalRequest, error) {
 	const q = `
 		UPDATE approval_requests

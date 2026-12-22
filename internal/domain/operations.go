@@ -5,8 +5,10 @@ import (
 	"time"
 )
 
+// PlatformStatus represents the operational health state of a managed platform.
 type PlatformStatus string
 
+// Supported managed platform health states.
 const (
 	PlatformHealthy     PlatformStatus = "healthy"
 	PlatformDegraded    PlatformStatus = "degraded"
@@ -14,6 +16,7 @@ const (
 	PlatformMaintenance PlatformStatus = "maintenance"
 )
 
+// ManagedPlatform represents a client website or service monitored by 0906 Technologies.
 type ManagedPlatform struct {
 	ID                  string          `json:"id"`
 	ClientName          string          `json:"client_name"`
@@ -32,6 +35,7 @@ type ManagedPlatform struct {
 	UpdatedAt           time.Time       `json:"updated_at"`
 }
 
+// SubscriptionPlan defines a billable service tier and its included features.
 type SubscriptionPlan struct {
 	ID              string          `json:"id"`
 	Slug            string          `json:"slug"`
@@ -45,8 +49,10 @@ type SubscriptionPlan struct {
 	UpdatedAt       time.Time       `json:"updated_at"`
 }
 
+// SubscriptionStatus tracks a client subscription's billing and dunning state.
 type SubscriptionStatus string
 
+// Supported client subscription lifecycle states.
 const (
 	SubActive      SubscriptionStatus = "active"
 	SubPastDue     SubscriptionStatus = "past_due"
@@ -56,6 +62,7 @@ const (
 	SubTrialing    SubscriptionStatus = "trialing"
 )
 
+// ClientSubscription links a client to a subscription plan and optional managed platform.
 type ClientSubscription struct {
 	ID                     string             `json:"id"`
 	ClientName             string             `json:"client_name"`
@@ -74,22 +81,27 @@ type ClientSubscription struct {
 	UpdatedAt              time.Time          `json:"updated_at"`
 }
 
+// IncidentSeverity classifies incident urgency (P1-P3).
 type IncidentSeverity string
 
+// Supported incident severity levels.
 const (
 	SeverityP1 IncidentSeverity = "P1"
 	SeverityP2 IncidentSeverity = "P2"
 	SeverityP3 IncidentSeverity = "P3"
 )
 
+// IncidentStatus tracks the resolution lifecycle of an incident ticket.
 type IncidentStatus string
 
+// Supported incident ticket statuses.
 const (
 	IncidentOpen          IncidentStatus = "open"
 	IncidentInvestigating IncidentStatus = "investigating"
 	IncidentResolved      IncidentStatus = "resolved"
 )
 
+// IncidentTicket records an automated or manual platform outage/degradation event.
 type IncidentTicket struct {
 	ID               string           `json:"id"`
 	TicketNumber     string           `json:"ticket_number"`
@@ -105,6 +117,7 @@ type IncidentTicket struct {
 	UpdatedAt        time.Time        `json:"updated_at"`
 }
 
+// EngineeringWorkLog records behind-the-scenes deployments, fixes, and care hours.
 type EngineeringWorkLog struct {
 	ID              string    `json:"id"`
 	PlatformID      string    `json:"platform_id"`
@@ -120,6 +133,7 @@ type EngineeringWorkLog struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
+// PlatformMetricsDaily stores daily aggregated uptime and resource usage metrics.
 type PlatformMetricsDaily struct {
 	ID               string    `json:"id"`
 	PlatformID       string    `json:"platform_id"`
@@ -155,6 +169,7 @@ type ClientReportSummary struct {
 	KeyImprovements      []string `json:"key_improvements"`
 }
 
+// ClientReport stores a generated accountability report and its S3 PDF key.
 type ClientReport struct {
 	ID          string              `json:"id"`
 	ClientName  string              `json:"client_name"`

@@ -1,3 +1,4 @@
+// Package main runs the standalone platform monitoring probe agent.
 package main
 
 import (
@@ -25,17 +26,17 @@ import (
 )
 
 type monitorEvent struct {
-	EventType      string `json:"event_type"`
-	PlatformID     string `json:"platform_id"`
-	Severity       string `json:"severity,omitempty"`
-	Title          string `json:"title,omitempty"`
-	Reason         string `json:"reason,omitempty"`
-	UptimePct      float64 `json:"uptime_pct"`
-	AvgLatencyMs   int    `json:"avg_latency_ms"`
-	P95LatencyMs   int    `json:"p95_latency_ms"`
-	ChecksTotal    int    `json:"checks_total"`
-	ChecksFailed   int    `json:"checks_failed"`
-	SSLExpiresAt   string `json:"ssl_expires_at,omitempty"`
+	EventType    string  `json:"event_type"`
+	PlatformID   string  `json:"platform_id"`
+	Severity     string  `json:"severity,omitempty"`
+	Title        string  `json:"title,omitempty"`
+	Reason       string  `json:"reason,omitempty"`
+	UptimePct    float64 `json:"uptime_pct"`
+	AvgLatencyMs int     `json:"avg_latency_ms"`
+	P95LatencyMs int     `json:"p95_latency_ms"`
+	ChecksTotal  int     `json:"checks_total"`
+	ChecksFailed int     `json:"checks_failed"`
+	SSLExpiresAt string  `json:"ssl_expires_at,omitempty"`
 }
 
 func signMonitorPayload(secret, ts string, body []byte) string {
@@ -232,6 +233,7 @@ func emitEvent(ctx context.Context, client *http.Client, apiURL, secret string, 
 	ts := strconv.FormatInt(time.Now().UTC().Unix(), 10)
 	sig := signMonitorPayload(secret, ts, body)
 
+	// #nosec G704 -- apiURL is operator-configured via MONITOR_API_URL
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewReader(body))
 	if err != nil {
 		return
@@ -240,6 +242,7 @@ func emitEvent(ctx context.Context, client *http.Client, apiURL, secret string, 
 	req.Header.Set("X-Monitor-Timestamp", ts)
 	req.Header.Set("X-Monitor-Signature", sig)
 
+	// #nosec G704 -- apiURL is operator-configured via MONITOR_API_URL
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Warn("failed to deliver monitor webhook", slog.String("platform_id", ev.PlatformID), slog.String("error", err.Error()))

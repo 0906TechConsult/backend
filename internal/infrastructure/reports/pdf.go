@@ -1,3 +1,4 @@
+// Package reports generates pure-Go PDF accountability reports.
 package reports
 
 import (
@@ -48,9 +49,10 @@ func GenerateClientReportPDF(clientName, platformURL string, sum domain.ClientRe
 	var stream bytes.Buffer
 	stream.WriteString("BT\n/F1 11 Tf\n50 750 Td\n16 TL\n")
 	for i, line := range lines {
-		if i == 0 {
+		switch i {
+		case 0:
 			stream.WriteString("/F2 13 Tf\n")
-		} else if i == 1 {
+		case 1:
 			stream.WriteString("/F1 10 Tf\n")
 		}
 		fmt.Fprintf(&stream, "(%s) Tj T*\n", escapePDFString(line))

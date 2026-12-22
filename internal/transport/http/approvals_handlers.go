@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// AdminListApprovals lists governance approval requests.
 func (h *Handler) AdminListApprovals(w http.ResponseWriter, r *http.Request) {
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	items, err := h.svc.ListApprovalRequests(r.Context(), status, 50)
@@ -29,6 +30,7 @@ type createApprovalInput struct {
 	Payload    json.RawMessage `json:"payload"`
 }
 
+// AdminCreateApproval submits a new governance approval request.
 func (h *Handler) AdminCreateApproval(w http.ResponseWriter, r *http.Request) {
 	var in createApprovalInput
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -65,6 +67,7 @@ type reviewApprovalInput struct {
 	Note     string `json:"note"`
 }
 
+// AdminReviewApproval approves or rejects a pending governance request.
 func (h *Handler) AdminReviewApproval(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var in reviewApprovalInput

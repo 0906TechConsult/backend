@@ -74,9 +74,15 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 			chat.Get("/stream", h.StreamChatVisitor)
 		})
 
-		// Meta WhatsApp Cloud API Webhook
+		// Meta WhatsApp Cloud API & Payment/Monitor Webhooks
 		v1.Get("/webhooks/whatsapp", h.WhatsAppWebhookVerify)
 		v1.Post("/webhooks/whatsapp", h.WhatsAppWebhookReceive)
+		v1.Post("/webhooks/paystack", h.PaystackWebhook)
+		v1.Post("/webhooks/stripe", h.StripeWebhook)
+		v1.Post("/internal/monitor/events", h.MonitorEventWebhook)
+
+		// Tokenized Client Transparency Portal (plain-English status & value metrics)
+		v1.Get("/portal/{token}/status", h.GetClientPortalStatus)
 
 		// Authentication & Account Recovery / Bootstrap
 		v1.Route("/auth", func(auth chi.Router) {
@@ -137,6 +143,15 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				am.Get("/campaigns", h.AdminListEmailCampaigns)
 				am.Post("/campaigns/send", h.AdminSendEmailCampaign)
 				am.Post("/campaigns/test", h.AdminSendTestCampaignEmail)
+				am.Get("/platforms", h.AdminListPlatforms)
+				am.Post("/platforms", h.AdminCreatePlatform)
+				am.Get("/plans", h.AdminListPlans)
+				am.Get("/subscriptions", h.AdminListSubscriptions)
+				am.Post("/subscriptions", h.AdminCreateSubscription)
+				am.Get("/incidents", h.AdminListIncidents)
+				am.Post("/work-logs", h.AdminCreateWorkLog)
+				am.Post("/reports/generate", h.AdminGenerateReport)
+				am.Get("/reports/{id}/download", h.AdminDownloadReport)
 			})
 
 			// Strict Admin + Super Admin mutations
@@ -144,6 +159,7 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				strict.Use(RequireRole(log, domain.RoleSuperAdmin, domain.RoleAdmin))
 				strict.Get("/audit-logs", h.AdminListAuditLogs)
 				strict.Post("/services", h.AdminCreateService)
+				strict.Post("/plans", h.AdminCreatePlan)
 				strict.Patch("/services/{id}", h.AdminUpdateService)
 				strict.Delete("/services/{id}", h.AdminDeleteService)
 				strict.Get("/users", h.AdminListUsers)

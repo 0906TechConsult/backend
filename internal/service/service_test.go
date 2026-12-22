@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/0906TechConsult/backend/internal/config"
 	"github.com/0906TechConsult/backend/internal/domain"
@@ -238,5 +241,48 @@ func TestGenerateAutomatedConciergeReply(t *testing.T) {
 	reply, escalate = generateAutomatedConciergeReply("Hello")
 	if escalate || reply == "" {
 		t.Fatalf("expected general greeting without forced escalation, got: %q (escalate=%v)", reply, escalate)
+	}
+}
+
+func TestVerifyMonitorPaystackStripeSignatures(t *testing.T) {
+	svc := &AppService{
+		cfg: &config.Config{
+			Webhooks: config.WebhooksConfig{
+				MonitorSecret:  "mon-secret",
+				PaystackSecret: "psk-secret",
+				StripeSecret:   "whsec-secret",
+			},
+		},
+	}
+
+	body := []byte(`{"event":"charge.success"}`)
+	ts := fmt.Sprintf("%d", time.Now().UTC().Unix())
+
+	// Monitor HMAC-SHA256
+	monMac := hmac.New(sha256.New, []byte("mon-secret"))
+	_, _ = monMac.Write([]byte(ts + "."))
+	_, _ = monMac.Write(body)
+	monSig := "sha256=" + hex.EncodeToString(monMac.Sum(nil))
+	if !svc.VerifyMonitorSignature(monSig, ts, body) {
+		t.Fatal("expected valid monitor HMAC signature")
+	}
+	if svc.VerifyMonitorSignature(monSig, "1000", body) {
+		t.Fatal("expected expired monitor timestamp to fail")
+	}
+
+	// Paystack HMAC-SHA512
+	pskMac := hmac.New(sha512.New, []byte("psk-secret"))
+	_, _ = pskMac.Write(body)
+	if !svc.VerifyPaystackSignature(hex.EncodeToString(pskMac.Sum(nil)), body) {
+		t.Fatal("expected valid paystack HMAC signature")
+	}
+
+	// Stripe HMAC-SHA256
+	strMac := hmac.New(sha256.New, []byte("whsec-secret"))
+	_, _ = strMac.Write([]byte(ts + "."))
+	_, _ = strMac.Write(body)
+	strSig := fmt.Sprintf("t=%s,v1=%s", ts, hex.EncodeToString(strMac.Sum(nil)))
+	if !svc.VerifyStripeSignature(strSig, body) {
+		t.Fatal("expected valid stripe HMAC signature")
 	}
 }

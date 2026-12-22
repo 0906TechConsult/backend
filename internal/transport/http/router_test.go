@@ -282,3 +282,29 @@ func TestChatStrictJSONAndEmptyBodyLogout(t *testing.T) {
 		t.Fatalf("expected 200 on empty-body logout, got %d (%s)", logoutRec.Code, logoutRec.Body.String())
 	}
 }
+
+func TestMonitorAndPaymentWebhooksRejectInvalidSignatures(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("config load: %v", err)
+	}
+
+	var logBuf bytes.Buffer
+	log := observability.NewLoggerWithWriter(&logBuf, "info", "json", "0906-test", "0.1.0", "test")
+	svc := service.NewAppService(nil, nil, nil, cfg)
+	h := httptransport.NewHandler(svc, okChecker{}, okChecker{}, log)
+	router := httptransport.NewRouter(cfg, h, nil, log)
+
+	for _, path := range []string{
+		"/api/v1/internal/monitor/events",
+		"/api/v1/webhooks/paystack",
+		"/api/v1/webhooks/stripe",
+	} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 on %s without signature, got %d", path, rec.Code)
+		}
+	}
+}

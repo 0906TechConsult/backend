@@ -22,18 +22,18 @@ import (
 
 // ChatEvent is broadcast over SSE to connected visitor widgets and admin inbox clients.
 type ChatEvent struct {
-	Type           string                  `json:"type"`
-	ConversationID string                  `json:"conversation_id"`
-	Message        *domain.ChatMessage     `json:"message,omitempty"`
-	Status         domain.ChatStatus       `json:"status,omitempty"`
+	Type           string                   `json:"type"`
+	ConversationID string                   `json:"conversation_id"`
+	Message        *domain.ChatMessage      `json:"message,omitempty"`
+	Status         domain.ChatStatus        `json:"status,omitempty"`
 	Conversation   *domain.ChatConversation `json:"conversation,omitempty"`
 }
 
 // chatBroker manages real-time in-memory SSE subscriptions per conversation and for the admin inbox.
 type chatBroker struct {
-	mu           sync.RWMutex
-	convSubs     map[string]map[chan ChatEvent]struct{}
-	adminInbox   map[chan ChatEvent]struct{}
+	mu         sync.RWMutex
+	convSubs   map[string]map[chan ChatEvent]struct{}
+	adminInbox map[chan ChatEvent]struct{}
 }
 
 var defaultChatBroker = &chatBroker{

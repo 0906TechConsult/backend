@@ -8,11 +8,11 @@ import (
 
 // Sentinel errors mapped cleanly to HTTP status codes in the transport layer.
 var (
-	ErrNotFound     = errors.New("resource not found")
-	ErrConflict     = errors.New("resource conflict")
-	ErrValidation   = errors.New("validation failed")
-	ErrUnauthorized = errors.New("unauthorized")
-	ErrForbidden    = errors.New("forbidden")
+	ErrNotFound           = errors.New("resource not found")
+	ErrConflict           = errors.New("resource conflict")
+	ErrValidation         = errors.New("validation failed")
+	ErrUnauthorized       = errors.New("unauthorized")
+	ErrForbidden          = errors.New("forbidden")
 	ErrRateLimited        = errors.New("rate limit exceeded")
 	ErrServiceUnavailable = errors.New("service unavailable")
 	ErrInternal           = errors.New("internal server error")

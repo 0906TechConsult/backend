@@ -95,14 +95,6 @@ func run() error {
 			return fmt.Errorf("auto-migrate: %w", err)
 		}
 	}
-	if cfg.Bootstrap.SeedServices {
-		if err := store.SeedDefaultServices(ctx); err != nil {
-			return fmt.Errorf("seed default services: %w", err)
-		}
-		if err := store.SeedDefaultCMSContent(ctx); err != nil {
-			return fmt.Errorf("seed default cms content: %w", err)
-		}
-	}
 	if cfg.Bootstrap.AdminEmail != "" && cfg.Bootstrap.AdminPassword != "" {
 		hash, err := security.HashPassword(cfg.Bootstrap.AdminPassword)
 		if err != nil {

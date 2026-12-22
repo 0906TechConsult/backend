@@ -207,81 +207,7 @@ CREATE TRIGGER trg_subscribers_updated_at
     BEFORE UPDATE ON subscribers
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- 12. Initial Client Case Studies (Idempotent Seed)
-INSERT INTO projects (
-    slug,
-    title,
-    client_name,
-    industry,
-    summary,
-    challenge,
-    solution,
-    outcomes,
-    cover_s3_key,
-    is_featured,
-    is_published,
-    sort_order
-)
-VALUES
-    (
-        'dexta-africa',
-        'Modern Real Estate Website, Client Portals & Email Marketing',
-        'Dexta Africa',
-        'Real Estate',
-        'Redeveloped Dexta Africa''s website into a modern, user-centered real estate platform, integrated structured email marketing, and introduced digital portals to simplify client communication and internal workflows.',
-        'Prospective property buyers and partners needed a clearer, more trustworthy digital experience, while internal teams spent significant time handling manual client follow-ups and scattered property inquiries.',
-        'We redesigned the company website around buyer clarity and mobile speed, integrated automated email marketing journeys, and built dedicated digital portals that connect client requests directly to internal team workflows.',
-        '["User-centered real estate website","Integrated email marketing","Client communication portals","Streamlined internal processes"]'::jsonb,
-        '/images/studio-team.jpg',
-        true,
-        true,
-        1
-    ),
-    (
-        'claudygod-music-ministry',
-        'Official Web Platform, Mobile App & Digital Visibility',
-        'ClaudyGod Music & Ministry',
-        'Media & Ministry',
-        'Built the official website and dedicated mobile application for ClaudyGod Music & Ministry, strengthening digital visibility and connecting their content seamlessly with a global audience.',
-        'Audiences across regions needed one dependable home to discover releases, follow ministry updates, and engage on both web and mobile without fragmented links.',
-        'We designed and delivered a cohesive web platform paired with a dedicated mobile application, structured content publishing, and search-ready visibility across key digital channels.',
-        '["Official web platform launch","Dedicated mobile application","Expanded global digital visibility"]'::jsonb,
-        '/images/advisory-session.jpg',
-        true,
-        true,
-        2
-    ),
-    (
-        'wisdom-church',
-        'Digital Presence & Connected Member Communication Systems',
-        'Wisdom Church',
-        'Faith & Community',
-        'Elevated Wisdom Church''s digital presence and introduced reliable online communication channels that keep members and newcomers connected throughout the week.',
-        'Important announcements, events, and community updates needed a clearer, more accessible online channel so members and first-time visitors could stay informed effortlessly.',
-        'We refreshed their digital presence with an approachable web experience, clear visitor pathways, and structured online communication tools built for consistent weekly engagement.',
-        '["Modern community web presence","Clearer member communication","Accessible visitor pathways"]'::jsonb,
-        '/images/cloud-infrastructure.jpg',
-        false,
-        true,
-        3
-    ),
-    (
-        'merp-services',
-        'Custom E-Learning Portal for Structured Digital Training',
-        'MERP Services',
-        'Corporate Training',
-        'Designing and building a tailored E-Learning Portal for MERP Services to support structured course delivery, smooth learner onboarding, and scalable online training.',
-        'Delivering structured corporate and professional training online required a dependable portal where learners could enroll, access course materials cleanly, and progress without technical friction.',
-        'We are engineering a dedicated E-Learning Portal tailored to MERP Services'' curriculum—combining intuitive learner onboarding, organized course modules, and simple administrative management.',
-        '["Custom E-Learning Portal","Smooth learner onboarding","Scalable course delivery"]'::jsonb,
-        '/images/workflow-systems.jpg',
-        false,
-        true,
-        4
-    )
-ON CONFLICT (slug) DO NOTHING;
-
--- 13. Client Onboarding & Business Registration
+-- 12. Client Onboarding & Business Registration
 CREATE TABLE IF NOT EXISTS onboarding_invites (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     token TEXT NOT NULL UNIQUE,
@@ -324,7 +250,7 @@ CREATE TRIGGER trg_client_onboardings_updated_at
     BEFORE UPDATE ON client_onboardings
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- 14. Email Marketing Campaigns
+-- 13. Email Marketing Campaigns
 CREATE TABLE IF NOT EXISTS email_campaigns (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     subject TEXT NOT NULL,
@@ -342,7 +268,7 @@ CREATE TABLE IF NOT EXISTS email_campaigns (
 
 CREATE INDEX IF NOT EXISTS idx_email_campaigns_created ON email_campaigns (created_at DESC);
 
--- 15. Financials, Invoices & Revenue Tracking
+-- 14. Financials, Invoices & Revenue Tracking
 CREATE TABLE IF NOT EXISTS financial_records (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     invoice_number TEXT NOT NULL UNIQUE,
@@ -362,3 +288,46 @@ CREATE INDEX IF NOT EXISTS idx_financial_records_status_due ON financial_records
 CREATE TRIGGER trg_financial_records_updated_at
     BEFORE UPDATE ON financial_records
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 15. Live Support & WhatsApp Cloud API Chat
+CREATE TABLE IF NOT EXISTS chat_conversations (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    visitor_token     TEXT NOT NULL UNIQUE,
+    channel           TEXT NOT NULL DEFAULT 'web' CHECK (channel IN ('web', 'whatsapp')),
+    whatsapp_wa_id    TEXT NOT NULL DEFAULT '',
+    visitor_name      TEXT NOT NULL DEFAULT '',
+    visitor_email     TEXT NOT NULL DEFAULT '',
+    visitor_phone     TEXT NOT NULL DEFAULT '',
+    company_name      TEXT NOT NULL DEFAULT '',
+    topic             TEXT NOT NULL DEFAULT '',
+    status            TEXT NOT NULL DEFAULT 'bot' CHECK (status IN ('bot', 'open', 'assigned', 'resolved')),
+    assigned_admin_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    last_message_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_conversations_status_last_msg
+    ON chat_conversations (status, last_message_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_chat_conversations_whatsapp_wa_id
+    ON chat_conversations (whatsapp_wa_id)
+    WHERE whatsapp_wa_id <> '';
+
+CREATE TRIGGER trg_chat_conversations_updated_at
+    BEFORE UPDATE ON chat_conversations
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    conversation_id     UUID NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
+    sender_type         TEXT NOT NULL CHECK (sender_type IN ('visitor', 'bot', 'agent', 'system')),
+    sender_name         TEXT NOT NULL DEFAULT '',
+    body                TEXT NOT NULL,
+    external_message_id TEXT UNIQUE,
+    metadata            JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation_created
+    ON chat_messages (conversation_id, created_at ASC);

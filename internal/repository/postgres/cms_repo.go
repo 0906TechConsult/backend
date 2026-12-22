@@ -10,59 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// SeedDefaultCMSContent idempotently seeds baseline site settings, projects, and FAQs.
-func (s *Store) SeedDefaultCMSContent(ctx context.Context) error {
-	const seedSettings = `
-		INSERT INTO site_settings (key, value) VALUES
-			('hero', '{"headline":"Enterprise Engineering Built for Scale","subheadline":"0906 Technologies partners with founders, institutional investors, and global enterprises to architect resilient Go platforms, AI data pipelines, and cloud infrastructure.","cta_primary":"Start a Conversation","cta_secondary":"Explore Capabilities"}'::jsonb),
-			('company', '{"name":"0906 Technologies","email":"founders@0906tech.com","tagline":"Enterprise Engineering & Advisory","locations":["San Francisco","London","Lagos"]}'::jsonb),
-			('email_branding', '{"sender_name":"0906 Partner Desk","sender_title":"Enterprise Engineering & Advisory","signature_image_url":"","signature_s3_key":"","logo_image_url":"","company_name":"0906 Technologies","company_legal_name":"0906 Technologies Limited","compliance_note":"This official communication was transmitted via 0906 Technologies Enterprise Systems. NDPR & GDPR compliant data processing.","privacy_policy_url":"https://0906tech.com/privacy","unsubscribe_url":"https://0906tech.com/unsubscribe","social_links":{"linkedin":"https://linkedin.com","x":"https://x.com"}}'::jsonb)
-		ON CONFLICT (key) DO NOTHING`
-	if _, err := s.pool.Exec(ctx, seedSettings); err != nil {
-		return fmt.Errorf("seed site_settings: %w", err)
-	}
-
-	const seedProjects = `
-		INSERT INTO projects (slug, title, client_name, industry, summary, outcomes, is_featured, is_published, sort_order)
-		VALUES
-			(
-				'high-throughput-fintech-core',
-				'Multi-Region Payment & Ledger Core',
-				'Institutional Fintech Partner',
-				'Financial Services',
-				'Re-architected a legacy monolith into a zero-downtime Go + PostgreSQL + Redis event-driven ledger handling 15,000+ TPS.',
-				'["99.995% Uptime SLA", "62% Lower Cloud Spend", "Zero Data Loss Failover"]'::jsonb,
-				TRUE,
-				TRUE,
-				1
-			),
-			(
-				'enterprise-ai-knowledge-mesh',
-				'Enterprise AI Data & Retrieval Mesh',
-				'Global SaaS Enterprise',
-				'Enterprise AI',
-				'Built secure, tenant-isolated ingestion pipelines and real-time synchronization across S3, Postgres, and vector indexes.',
-				'["Sub-120ms P99 Retrieval", "SOC2-Ready Audit Trails", "Automated CI/CD"]'::jsonb,
-				TRUE,
-				TRUE,
-				2
-			)
-		ON CONFLICT (slug) DO NOTHING`
-	if _, err := s.pool.Exec(ctx, seedProjects); err != nil {
-		return fmt.Errorf("seed projects: %w", err)
-	}
-
-	const seedFAQs = `
-		INSERT INTO faqs (category, question, answer, is_published, sort_order)
-		SELECT 'general', 'How quickly can 0906 Technologies engage on an enterprise build?', 'Senior partners respond within one business day and can kick off architecture discovery within the same week.', TRUE, 1
-		WHERE NOT EXISTS (SELECT 1 FROM faqs LIMIT 1)`
-	if _, err := s.pool.Exec(ctx, seedFAQs); err != nil {
-		return fmt.Errorf("seed faqs: %w", err)
-	}
-
-	return nil
-}
-
 // GetSiteSettings returns all site configuration settings keyed by setting name.
 func (s *Store) GetSiteSettings(ctx context.Context) (map[string]json.RawMessage, error) {
 	const q = `SELECT key, value FROM site_settings`

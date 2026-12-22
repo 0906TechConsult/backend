@@ -23,12 +23,26 @@ type Config struct {
 	Email     EmailConfig
 	Rate      RateLimitConfig
 	Bootstrap BootstrapConfig
+	WhatsApp  WhatsAppConfig
+}
+
+// WhatsAppConfig holds Meta WhatsApp Cloud API credentials and webhook settings.
+type WhatsAppConfig struct {
+	AccessToken        string
+	PhoneNumberID      string
+	WebhookVerifyToken string
+	AppSecret          string
+	APIVersion         string
+}
+
+// IsConfigured reports whether outbound WhatsApp Cloud API messaging is enabled.
+func (w WhatsAppConfig) IsConfigured() bool {
+	return strings.TrimSpace(w.AccessToken) != "" && strings.TrimSpace(w.PhoneNumberID) != ""
 }
 
 // BootstrapConfig controls startup migrations and initial data/admin seeding.
 type BootstrapConfig struct {
 	AutoMigrate   bool
-	SeedServices  bool
 	AdminEmail    string
 	AdminPassword string
 	AdminName     string
@@ -183,10 +197,16 @@ func Load() (*Config, error) {
 		},
 		Bootstrap: BootstrapConfig{
 			AutoMigrate:   getBool("AUTO_MIGRATE", true),
-			SeedServices:  getBool("SEED_SERVICES", true),
 			AdminEmail:    getEnv("BOOTSTRAP_ADMIN_EMAIL", ""),
 			AdminPassword: getEnv("BOOTSTRAP_ADMIN_PASSWORD", ""),
 			AdminName:     getEnv("BOOTSTRAP_ADMIN_NAME", "0906 Admin"),
+		},
+		WhatsApp: WhatsAppConfig{
+			AccessToken:        getEnv("WHATSAPP_ACCESS_TOKEN", ""),
+			PhoneNumberID:      getEnv("WHATSAPP_PHONE_NUMBER_ID", ""),
+			WebhookVerifyToken: getEnv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", ""),
+			AppSecret:          getEnv("WHATSAPP_APP_SECRET", ""),
+			APIVersion:         getEnv("WHATSAPP_API_VERSION", "v21.0"),
 		},
 	}
 

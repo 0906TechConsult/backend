@@ -33,7 +33,7 @@ logs: dev-logs ## Alias for dev-logs
 clean: ## Remove all dev/prod containers, networks, volumes, images, and build artifacts
 	$(COMPOSE_DEV) down -v --rmi all --remove-orphans
 	$(COMPOSE_PROD) down -v --rmi all --remove-orphans
-	rm -rf bin/ tmp/ coverage.out
+	rm -rf bin/ tmp/ tmp_worker/ coverage.out
 
 build: ## Build production binaries locally (api, worker, migrate)
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/api ./cmd/api

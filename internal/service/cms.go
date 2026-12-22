@@ -3,12 +3,14 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/mail"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/0906TechConsult/backend/internal/domain"
+	"github.com/0906TechConsult/backend/internal/observability"
 	"github.com/google/uuid"
 )
 
@@ -309,14 +311,42 @@ func (s *AppService) UpdateUserStatusAndRole(ctx context.Context, actorID, userI
 		return nil, domain.NewValidationError("invalid user id", map[string]string{"id": "must be a valid UUID"})
 	}
 	if !role.Valid() {
-		return nil, domain.NewValidationError("role must be admin, account_manager, support, staff, or partner", nil)
+		return nil, domain.NewValidationError("role must be super_admin, admin, account_manager, support, staff, or partner", nil)
 	}
-	if actorID != "" && actorID == userID && (!isActive || role != domain.RoleAdmin) {
+	if actorID != "" && actorID == userID && (!isActive || !role.IsAdminLevel()) {
 		return nil, domain.NewValidationError("cannot deactivate or demote your own admin account", map[string]string{
 			"user_id": "self-lockout is not permitted",
 		})
 	}
-	return s.store.UpdateUserStatusAndRole(ctx, userID, role, isActive)
+	actorRole := domain.Role(observability.ActorRoleFromContext(ctx))
+	if role.IsAdminLevel() && actorRole != domain.RoleSuperAdmin {
+		return nil, domain.NewForbiddenError("only a super_admin can assign admin or super_admin roles")
+	}
+	target, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if target.Role.IsAdminLevel() && actorRole != domain.RoleSuperAdmin {
+		return nil, domain.NewForbiddenError("only a super_admin can modify an admin or super_admin account")
+	}
+	updated, err := s.store.UpdateUserStatusAndRole(ctx, userID, role, isActive)
+	if err != nil {
+		return nil, err
+	}
+	if isActive {
+		_ = s.sendTransactionalEmail(
+			ctx,
+			updated.Email,
+			"0906 Technologies — Portal Account Active",
+			renderBrandedEmail(
+				"Account Approved",
+				fmt.Sprintf("Hello %s,", updated.FullName),
+				fmt.Sprintf("Your 0906 Technologies Portal account is active with the %s role. You can now sign in at /portal/login.", string(updated.Role)),
+				"",
+			),
+		)
+	}
+	return updated, nil
 }
 
 // ListAllProjects returns all projects (published and draft) for admin management.

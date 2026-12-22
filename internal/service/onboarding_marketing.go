@@ -43,37 +43,94 @@ type CreateInviteInput struct {
 
 // SendCampaignInput holds validated fields for queuing an email campaign.
 type SendCampaignInput struct {
-	Subject         string `json:"subject"`
-	AudienceSegment string `json:"audience_segment"`
-	Headline        string `json:"headline"`
-	Body            string `json:"body"`
-	CTALabel        string `json:"cta_label"`
-	CTAURL          string `json:"cta_url"`
+	Subject           string   `json:"subject"`
+	AudienceSegment   string   `json:"audience_segment"`
+	LayoutStyle       string   `json:"layout_style"`
+	Eyebrow           string   `json:"eyebrow"`
+	HeroImageURL      string   `json:"hero_image_url"`
+	SecondaryImageURL string   `json:"secondary_image_url"`
+	SecondaryCaption  string   `json:"secondary_caption"`
+	Headline          string   `json:"headline"`
+	Body              string   `json:"body"`
+	Highlights        []string `json:"highlights"`
+	CustomRecipients  []string `json:"custom_recipients"`
+	CTALabel          string   `json:"cta_label"`
+	CTAURL            string   `json:"cta_url"`
 }
 
 var campaignEmailTmpl = template.Must(template.New("campaign").Parse(`<!DOCTYPE html>
 <html lang="en">
-<body style="margin:0;padding:24px;background:#f5f5f3;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#111311;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e0;border-radius:16px;overflow:hidden;">
+<body style="margin:0;padding:24px;background:#eef0f4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;">
     <tr>
-      <td style="padding:24px 28px;border-bottom:1px solid #e4e4e0;background:#080a08;color:#f5f5f3;">
-        <span style="font-family:monospace;font-size:12px;letter-spacing:2px;font-weight:700;">0906 TECHNOLOGIES</span>
+      <td style="padding:22px 32px;background:#080a08;color:#f8fafc;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+          <tr>
+            <td style="font-family:monospace;font-size:12px;letter-spacing:2.4px;font-weight:700;color:#ffffff;">0906 TECHNOLOGIES</td>
+            <td align="right" style="font-family:monospace;font-size:10px;letter-spacing:1.4px;color:#94a3b8;text-transform:uppercase;">Software &amp; IT Consultancy</td>
+          </tr>
+        </table>
       </td>
     </tr>
+    {{if .HeroImageURL}}
     <tr>
-      <td style="padding:28px;">
-        <h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#111311;">{{.Headline}}</h1>
-        <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#374151;white-space:pre-line;">{{.Body}}</p>
+      <td style="padding:0;">
+        <img src="{{.HeroImageURL}}" alt="{{.Headline}}" style="display:block;width:100%;max-height:300px;object-fit:cover;border-bottom:1px solid #e2e8f0;" />
+      </td>
+    </tr>
+    {{end}}
+    <tr>
+      <td style="padding:32px 32px 24px;">
+        {{if .Eyebrow}}
+        <p style="margin:0 0 10px;font-family:monospace;font-size:11px;letter-spacing:1.8px;text-transform:uppercase;color:#2563eb;font-weight:700;">{{.Eyebrow}}</p>
+        {{end}}
+        <h1 style="margin:0 0 16px;font-size:26px;line-height:1.22;color:#0f172a;font-weight:700;letter-spacing:-0.02em;">{{.Headline}}</h1>
+        <p style="margin:0 0 20px;font-size:15px;line-height:1.7;color:#334155;white-space:pre-line;">{{.Body}}</p>
+        {{if .SecondaryImageURL}}
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:22px 0;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#f8fafc;">
+          <tr>
+            <td style="padding:0;">
+              <img src="{{.SecondaryImageURL}}" alt="{{.SecondaryCaption}}" style="display:block;width:100%;max-height:220px;object-fit:cover;" />
+            </td>
+          </tr>
+          {{if .SecondaryCaption}}
+          <tr>
+            <td style="padding:12px 16px;font-size:12px;line-height:1.5;color:#475569;border-top:1px solid #e2e8f0;">{{.SecondaryCaption}}</td>
+          </tr>
+          {{end}}
+        </table>
+        {{end}}
+        {{if .Highlights}}
+        <div style="margin:22px 0;padding:18px 22px;border-radius:12px;background:#f8fafc;border-left:3px solid #2563eb;">
+          <p style="margin:0 0 10px;font-family:monospace;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:#64748b;font-weight:700;">Key Takeaways</p>
+          <ul style="margin:0;padding-left:18px;color:#1e293b;font-size:14px;line-height:1.65;">
+            {{range .Highlights}}<li style="margin-bottom:6px;">{{.}}</li>{{end}}
+          </ul>
+        </div>
+        {{end}}
         {{if and .CTALabel .CTAURL}}
-        <p style="margin:24px 0 0;">
-          <a href="{{.CTAURL}}" style="display:inline-block;padding:12px 22px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:999px;font-size:14px;font-weight:600;">{{.CTALabel}}</a>
+        <p style="margin:26px 0 6px;">
+          <a href="{{.CTAURL}}" style="display:inline-block;padding:13px 26px;border-radius:999px;background:#2563eb;color:#ffffff;font-weight:600;font-size:14px;text-decoration:none;">{{.CTALabel}} &rarr;</a>
         </p>
         {{end}}
       </td>
     </tr>
     <tr>
-      <td style="padding:18px 28px;border-top:1px solid #e4e4e0;font-size:12px;color:#6b7280;">
-        Sent by 0906 Technologies • Lagos State, Nigeria • hello@0906tech.com
+      <td style="padding:22px 32px;border-top:1px solid #e2e8f0;background:#0f172a;color:#cbd5e1;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+          <tr>
+            <td style="font-size:12px;line-height:1.6;color:#94a3b8;">
+              <strong style="color:#ffffff;">0906 Technologies</strong><br />
+              Lagos State, Nigeria &bull; hello@0906tech.com
+            </td>
+            <td align="right" style="vertical-align:middle;">
+              <a href="https://0906tech.com" style="display:inline-block;margin-left:8px;padding:6px 10px;border-radius:6px;background:#1e293b;color:#e2e8f0;font-family:monospace;font-size:10px;text-decoration:none;">WEB</a>
+              <a href="https://www.linkedin.com" style="display:inline-block;margin-left:6px;padding:6px 10px;border-radius:6px;background:#1e293b;color:#e2e8f0;font-family:monospace;font-size:10px;text-decoration:none;">IN</a>
+              <a href="https://x.com" style="display:inline-block;margin-left:6px;padding:6px 10px;border-radius:6px;background:#1e293b;color:#e2e8f0;font-family:monospace;font-size:10px;text-decoration:none;">X</a>
+              <a href="https://instagram.com" style="display:inline-block;margin-left:6px;padding:6px 10px;border-radius:6px;background:#1e293b;color:#e2e8f0;font-family:monospace;font-size:10px;text-decoration:none;">IG</a>
+            </td>
+          </tr>
+        </table>
       </td>
     </tr>
   </table>
@@ -96,8 +153,15 @@ func (s *AppService) SubmitOnboarding(ctx context.Context, in CreateOnboardingIn
 	if len(in.ContactName) < 2 || len(in.ContactName) > 120 {
 		fields["contact_name"] = "must be between 2 and 120 characters"
 	}
-	if _, err := mail.ParseAddress(in.ContactEmail); err != nil {
-		fields["contact_email"] = "valid email address is required"
+	if cleanEmail, errMsg := ValidateStrictEmail(in.ContactEmail); errMsg != "" {
+		fields["contact_email"] = errMsg
+	} else {
+		in.ContactEmail = cleanEmail
+	}
+	if cleanPhone, errMsg := ValidateStrictPhone(in.ContactPhone, false); errMsg != "" {
+		fields["contact_phone"] = errMsg
+	} else {
+		in.ContactPhone = cleanPhone
 	}
 	if len(in.ProjectScope) == 0 {
 		in.ProjectScope = json.RawMessage(`[]`)
@@ -211,6 +275,14 @@ func (s *AppService) ListClientOnboardings(ctx context.Context, status string, l
 	return s.store.ListClientOnboardings(ctx, status, limit, offset)
 }
 
+// DeleteClientOnboarding permanently removes a client onboarding record.
+func (s *AppService) DeleteClientOnboarding(ctx context.Context, id string) error {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.NewValidationError("invalid onboarding id", map[string]string{"id": "must be a valid UUID"})
+	}
+	return s.store.DeleteClientOnboarding(ctx, id)
+}
+
 // UpdateOnboardingStatus updates a client onboarding status and emits an activation outbox event when active.
 func (s *AppService) UpdateOnboardingStatus(ctx context.Context, id string, status domain.OnboardingStatus) (*domain.ClientOnboarding, error) {
 	if _, err := uuid.Parse(id); err != nil {
@@ -239,11 +311,21 @@ func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput
 	fields := make(map[string]string)
 
 	in.Subject = strings.TrimSpace(in.Subject)
+	in.Eyebrow = strings.TrimSpace(in.Eyebrow)
+	in.HeroImageURL = strings.TrimSpace(in.HeroImageURL)
 	in.Headline = strings.TrimSpace(in.Headline)
 	in.Body = strings.TrimSpace(in.Body)
 	in.AudienceSegment = strings.ToLower(strings.TrimSpace(in.AudienceSegment))
 	in.CTALabel = strings.TrimSpace(in.CTALabel)
 	in.CTAURL = strings.TrimSpace(in.CTAURL)
+
+	cleanHighlights := make([]string, 0, len(in.Highlights))
+	for _, h := range in.Highlights {
+		if t := strings.TrimSpace(h); t != "" {
+			cleanHighlights = append(cleanHighlights, t)
+		}
+	}
+	in.Highlights = cleanHighlights
 
 	if len(in.Subject) < 3 || len(in.Subject) > 160 {
 		fields["subject"] = "must be between 3 and 160 characters"
@@ -254,10 +336,13 @@ func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput
 	if len(in.Body) < 10 {
 		fields["body"] = "must be at least 10 characters"
 	}
+	if in.HeroImageURL != "" && !strings.HasPrefix(in.HeroImageURL, "https://") && !strings.HasPrefix(in.HeroImageURL, "http://") && !strings.HasPrefix(in.HeroImageURL, "/") {
+		fields["hero_image_url"] = "must be an absolute URL or site path"
+	}
 	switch in.AudienceSegment {
-	case "all", "investor", "founder", "enterprise", "general":
+	case "all", "investor", "founder", "enterprise", "general", "custom":
 	default:
-		fields["audience_segment"] = "must be all, investor, founder, enterprise, or general"
+		fields["audience_segment"] = "must be all, investor, founder, enterprise, general, or custom"
 	}
 	if in.CTAURL != "" && !strings.HasPrefix(in.CTAURL, "https://") && !strings.HasPrefix(in.CTAURL, "http://") {
 		fields["cta_url"] = "must start with http:// or https://"
@@ -272,9 +357,20 @@ func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput
 	}
 	htmlBody := rendered.String()
 
-	recipients, err := s.store.ListMarketingRecipients(ctx, in.AudienceSegment)
-	if err != nil {
-		return nil, err
+	recipientMap := make(map[string]struct{})
+	if in.AudienceSegment != "custom" {
+		recipients, err := s.store.ListMarketingRecipients(ctx, in.AudienceSegment)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range recipients {
+			recipientMap[strings.ToLower(strings.TrimSpace(r))] = struct{}{}
+		}
+	}
+	for _, rawEmail := range in.CustomRecipients {
+		if clean, errMsg := ValidateStrictEmail(rawEmail); errMsg == "" {
+			recipientMap[clean] = struct{}{}
+		}
 	}
 
 	var sentBy *string
@@ -289,7 +385,7 @@ func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput
 		BodyHTML:        htmlBody,
 		CTALabel:        in.CTALabel,
 		CTAURL:          in.CTAURL,
-		RecipientCount:  len(recipients),
+		RecipientCount:  len(recipientMap),
 		Status:          "queued",
 		SentBy:          sentBy,
 	}
@@ -302,6 +398,49 @@ func (s *AppService) SendEmailCampaign(ctx context.Context, in SendCampaignInput
 // ListEmailCampaigns returns paginated email campaigns.
 func (s *AppService) ListEmailCampaigns(ctx context.Context, limit, offset int) ([]domain.EmailCampaign, error) {
 	return s.store.ListEmailCampaigns(ctx, limit, offset)
+}
+
+// SendTestCampaignEmail renders a campaign draft and delivers a single preview email via SMTP.
+func (s *AppService) SendTestCampaignEmail(ctx context.Context, toEmail string, in SendCampaignInput) error {
+	cleanEmail, errMsg := ValidateStrictEmail(toEmail)
+	if errMsg != "" {
+		return domain.NewValidationError(errMsg, map[string]string{"to_email": errMsg})
+	}
+	in.Subject = strings.TrimSpace(in.Subject)
+	in.Headline = strings.TrimSpace(in.Headline)
+	in.Body = strings.TrimSpace(in.Body)
+	if len(in.Subject) < 3 || len(in.Headline) < 3 || len(in.Body) < 10 {
+		return domain.NewValidationError("subject, headline, and body are required to send a test email", nil)
+	}
+	var rendered bytes.Buffer
+	if err := campaignEmailTmpl.Execute(&rendered, in); err != nil {
+		return err
+	}
+	return s.sendTransactionalEmail(ctx, cleanEmail, "[PREVIEW] "+in.Subject, rendered.String())
+}
+
+// BulkImportSubscribers validates and upserts a batch of marketing contacts.
+func (s *AppService) BulkImportSubscribers(ctx context.Context, emails []string, subscriberType string) (int, int, error) {
+	valid := make([]string, 0, len(emails))
+	seen := make(map[string]struct{})
+	skipped := 0
+	for _, raw := range emails {
+		clean, errMsg := ValidateStrictEmail(raw)
+		if errMsg != "" {
+			skipped++
+			continue
+		}
+		if _, exists := seen[clean]; exists {
+			continue
+		}
+		seen[clean] = struct{}{}
+		valid = append(valid, clean)
+	}
+	imported, err := s.store.BulkUpsertSubscribers(ctx, valid, strings.ToLower(strings.TrimSpace(subscriberType)))
+	if err != nil {
+		return 0, skipped, err
+	}
+	return imported, skipped, nil
 }
 
 // CreateFinancialInput holds validated fields for creating an invoice record.

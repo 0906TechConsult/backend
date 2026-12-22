@@ -42,10 +42,11 @@ func (w WhatsAppConfig) IsConfigured() bool {
 
 // BootstrapConfig controls startup migrations and initial data/admin seeding.
 type BootstrapConfig struct {
-	AutoMigrate   bool
-	AdminEmail    string
-	AdminPassword string
-	AdminName     string
+	AutoMigrate        bool
+	AdminEmail         string
+	AdminPassword      string
+	AdminName          string
+	SuperAdminSetupKey string
 }
 
 // AppConfig holds application identity and lifecycle settings.
@@ -196,10 +197,11 @@ func Load() (*Config, error) {
 			AuthRPM:    getInt("RATE_LIMIT_AUTH_RPM", 15),
 		},
 		Bootstrap: BootstrapConfig{
-			AutoMigrate:   getBool("AUTO_MIGRATE", true),
-			AdminEmail:    getEnv("BOOTSTRAP_ADMIN_EMAIL", ""),
-			AdminPassword: getEnv("BOOTSTRAP_ADMIN_PASSWORD", ""),
-			AdminName:     getEnv("BOOTSTRAP_ADMIN_NAME", "0906 Admin"),
+			AutoMigrate:        getBool("AUTO_MIGRATE", true),
+			AdminEmail:         getEnv("BOOTSTRAP_ADMIN_EMAIL", ""),
+			AdminPassword:      getEnv("BOOTSTRAP_ADMIN_PASSWORD", ""),
+			AdminName:          getEnv("BOOTSTRAP_ADMIN_NAME", "0906 Admin"),
+			SuperAdminSetupKey: getEnv("SUPER_ADMIN_SETUP_KEY", ""),
 		},
 		WhatsApp: WhatsAppConfig{
 			AccessToken:        getEnv("WHATSAPP_ACCESS_TOKEN", ""),

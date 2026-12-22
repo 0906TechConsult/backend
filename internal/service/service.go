@@ -4,6 +4,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/mail"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/0906TechConsult/backend/internal/config"
 	"github.com/0906TechConsult/backend/internal/domain"
 	"github.com/0906TechConsult/backend/internal/infrastructure/s3"
+	"github.com/0906TechConsult/backend/internal/observability"
 	"github.com/0906TechConsult/backend/internal/repository/postgres"
 	"github.com/0906TechConsult/backend/internal/repository/redis"
 	"github.com/0906TechConsult/backend/internal/security"
@@ -108,8 +110,10 @@ func (s *AppService) SubmitInquiry(ctx context.Context, in CreateInquiryInput, i
 	if len(in.FullName) < 2 || len(in.FullName) > 120 {
 		fields["full_name"] = "must be between 2 and 120 characters"
 	}
-	if _, err := mail.ParseAddress(in.Email); err != nil {
-		fields["email"] = "must be a valid email address"
+	if cleanEmail, errMsg := ValidateStrictEmail(in.Email); errMsg != "" {
+		fields["email"] = errMsg
+	} else {
+		in.Email = cleanEmail
 	}
 	if len(in.Message) < 10 || len(in.Message) > 5000 {
 		fields["message"] = "must be between 10 and 5000 characters"
@@ -364,7 +368,10 @@ func (s *AppService) CreateUser(ctx context.Context, in CreateUserInput) (*domai
 		return nil, domain.NewValidationError("valid email, full_name, and password (>= 10 chars) are required", nil)
 	}
 	if !in.Role.Valid() {
-		return nil, domain.NewValidationError("role must be admin, account_manager, support, staff, or partner", nil)
+		return nil, domain.NewValidationError("role must be super_admin, admin, account_manager, support, staff, or partner", nil)
+	}
+	if in.Role.IsAdminLevel() && domain.Role(observability.ActorRoleFromContext(ctx)) != domain.RoleSuperAdmin {
+		return nil, domain.NewForbiddenError("only a super_admin can provision admin or super_admin accounts")
 	}
 	hash, err := security.HashPassword(in.Password)
 	if err != nil {
@@ -396,8 +403,10 @@ func (s *AppService) RegisterStaffAccount(ctx context.Context, in RegisterStaffI
 	if len(in.FullName) < 2 || len(in.FullName) > 120 {
 		fields["full_name"] = "must be between 2 and 120 characters"
 	}
-	if _, err := mail.ParseAddress(in.Email); err != nil {
-		fields["email"] = "must be a valid email address"
+	if cleanEmail, errMsg := ValidateStrictEmail(in.Email); errMsg != "" {
+		fields["email"] = errMsg
+	} else {
+		in.Email = cleanEmail
 	}
 	if len(in.Password) < 10 {
 		fields["password"] = "must be at least 10 characters"
@@ -458,6 +467,9 @@ func (s *AppService) RegisterStaffAccount(ctx context.Context, in RegisterStaffI
 		if err := s.store.MarkStaffInviteUsed(ctx, invite.ID); err != nil {
 			return nil, err
 		}
+		_ = s.store.MarkUserEmailVerified(ctx, u.Email)
+	} else {
+		_ = s.SendVerificationOTP(ctx, u.Email, u.FullName)
 	}
 
 	return u, nil
@@ -473,7 +485,9 @@ func (s *AppService) CreateStaffInvite(ctx context.Context, adminID, email strin
 		fields["email"] = "must be a valid email address"
 	}
 	if !role.Valid() {
-		fields["role"] = "must be one of: admin, account_manager, support, staff, partner"
+		fields["role"] = "must be one of: super_admin, admin, account_manager, support, staff, partner"
+	} else if role.IsAdminLevel() && domain.Role(observability.ActorRoleFromContext(ctx)) != domain.RoleSuperAdmin {
+		return "", nil, domain.NewForbiddenError("only a super_admin can issue admin or super_admin invites")
 	}
 	if len(fields) > 0 {
 		return "", nil, domain.NewValidationError("invalid staff invite payload", fields)
@@ -499,6 +513,19 @@ func (s *AppService) CreateStaffInvite(ctx context.Context, adminID, email strin
 	if err := s.store.CreateStaffInvite(ctx, inv); err != nil {
 		return "", nil, err
 	}
+
+	_ = s.sendTransactionalEmail(
+		ctx,
+		email,
+		"0906 Technologies — Staff Portal Invitation",
+		renderBrandedEmail(
+			"You're Invited to 0906 Portal",
+			"Hello,",
+			fmt.Sprintf("You have been invited to join the 0906 Technologies CRM & Portal with the %s role. Use the one-time invite code below when creating your account at /portal/login (valid for 7 days).", string(role)),
+			rawCode,
+		),
+	)
+
 	return rawCode, inv, nil
 }
 

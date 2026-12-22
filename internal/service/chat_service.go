@@ -299,6 +299,7 @@ func (s *AppService) AdminGetChatThread(ctx context.Context, id uuid.UUID) (*dom
 	if err != nil {
 		return nil, err
 	}
+	conv.VisitorToken = ""
 	msgs, err := s.store.ListChatMessages(ctx, id)
 	if err != nil {
 		return nil, err
@@ -351,6 +352,9 @@ func (s *AppService) AdminReplyChat(
 	}
 
 	updatedConv, _ := s.store.GetChatConversationByID(ctx, conv.ID)
+	if updatedConv != nil {
+		updatedConv.VisitorToken = ""
+	}
 	msgs, err := s.store.ListChatMessages(ctx, conv.ID)
 	if err != nil {
 		return nil, err
@@ -381,6 +385,7 @@ func (s *AppService) AdminUpdateChatStatus(ctx context.Context, convID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
+	conv.VisitorToken = ""
 	defaultChatBroker.publish(ChatEvent{
 		Type:           "status_changed",
 		ConversationID: conv.ID.String(),

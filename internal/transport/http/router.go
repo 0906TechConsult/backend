@@ -18,12 +18,23 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 	r := chi.NewRouter()
 
 	r.Use(chiMiddleware.CleanPath)
-	r.Use(chiMiddleware.Timeout(30 * time.Second))
 	r.Use(RequestIDMiddleware)
 	r.Use(RecoverMiddleware(log))
 	r.Use(SecurityHeadersMiddleware(cfg.App.IsProd()))
 	r.Use(CORSMiddleware(cfg.HTTP.AllowedOrigins))
 	r.Use(AccessLogMiddleware(log))
+
+	// Skip global 30s request timeout on SSE streaming endpoints so live chat streams stay open.
+	r.Use(func(next http.Handler) http.Handler {
+		timeoutMW := chiMiddleware.Timeout(30 * time.Second)(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/api/v1/chat/stream" || req.URL.Path == "/api/v1/admin/chat/stream" {
+				next.ServeHTTP(w, req)
+				return
+			}
+			timeoutMW.ServeHTTP(w, req)
+		})
+	})
 
 	// Liveness, Readiness & Telemetry Probes
 	r.Get("/healthz", h.Healthz)
@@ -67,12 +78,23 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 		v1.Get("/webhooks/whatsapp", h.WhatsAppWebhookVerify)
 		v1.Post("/webhooks/whatsapp", h.WhatsAppWebhookReceive)
 
-		// Authentication
+		// Authentication & Account Recovery / Bootstrap
 		v1.Route("/auth", func(auth chi.Router) {
+			auth.Get("/setup-status", h.SetupStatus)
+			auth.With(RateLimitMiddleware(rdb, log, "auth_setup", cfg.Rate.AuthRPM)).
+				Post("/setup-super-admin", h.SetupSuperAdmin)
 			auth.With(RateLimitMiddleware(rdb, log, "auth", cfg.Rate.AuthRPM)).
 				Post("/login", h.Login)
 			auth.With(RateLimitMiddleware(rdb, log, "auth_register", cfg.Rate.AuthRPM)).
 				Post("/register", h.Register)
+			auth.With(RateLimitMiddleware(rdb, log, "auth_forgot", cfg.Rate.AuthRPM)).
+				Post("/forgot-password", h.ForgotPassword)
+			auth.With(RateLimitMiddleware(rdb, log, "auth_reset", cfg.Rate.AuthRPM)).
+				Post("/reset-password", h.ResetPassword)
+			auth.With(RateLimitMiddleware(rdb, log, "auth_verify_otp", cfg.Rate.AuthRPM)).
+				Post("/verify-email", h.VerifyEmailOTP)
+			auth.With(RateLimitMiddleware(rdb, log, "auth_resend_otp", cfg.Rate.AuthRPM)).
+				Post("/resend-otp", h.ResendEmailOTP)
 			auth.With(RateLimitMiddleware(rdb, log, "auth_refresh", cfg.Rate.AuthRPM)).
 				Post("/refresh", h.Refresh)
 			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
@@ -81,9 +103,9 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				Get("/me", h.AuthMe)
 		})
 
-		// Protected Admin / Account Manager / Support / Staff / Partner Portal
+		// Protected Super Admin / Admin / Account Manager / Support / Staff / Partner Portal
 		v1.Route("/admin", func(admin chi.Router) {
-			admin.Use(AuthMiddleware(cfg.Security.JWTSecret, rdb, log, domain.RoleAdmin, domain.RoleAccountManager, domain.RoleSupport, domain.RoleStaff, domain.RolePartner))
+			admin.Use(AuthMiddleware(cfg.Security.JWTSecret, rdb, log, domain.RoleSuperAdmin, domain.RoleAdmin, domain.RoleAccountManager, domain.RoleSupport, domain.RoleStaff, domain.RolePartner))
 			admin.Get("/inquiries", h.AdminListInquiries)
 			admin.Get("/inquiries/{id}", h.AdminGetInquiry)
 			admin.Patch("/inquiries/{id}/status", h.AdminUpdateInquiryStatus)
@@ -93,7 +115,6 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 			admin.Get("/projects", h.AdminListProjects)
 			admin.Get("/team", h.AdminListTeam)
 			admin.Get("/faqs", h.AdminListFAQs)
-			admin.Get("/audit-logs", h.AdminListAuditLogs)
 
 			// Live Support & WhatsApp Inbox (accessible to Admin, Account Manager, Support, Staff, Partner)
 			admin.Get("/chat/conversations", h.AdminListChatConversations)
@@ -102,22 +123,26 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 			admin.Patch("/chat/conversations/{id}", h.AdminUpdateChatStatus)
 			admin.Get("/chat/stream", h.AdminStreamChat)
 
-			// Account Manager + Admin CRM & Growth Operations
+			// Account Manager + Admin + Super Admin CRM & Growth Operations
 			admin.Group(func(am chi.Router) {
-				am.Use(RequireRole(log, domain.RoleAdmin, domain.RoleAccountManager))
+				am.Use(RequireRole(log, domain.RoleSuperAdmin, domain.RoleAdmin, domain.RoleAccountManager))
 				am.Get("/subscribers", h.AdminListSubscribers)
+				am.Post("/subscribers/bulk", h.AdminBulkImportSubscribers)
 				am.Get("/onboarding", h.AdminListOnboardings)
 				am.Post("/onboarding", h.AdminCreateOnboarding)
 				am.Patch("/onboarding/{id}/status", h.AdminUpdateOnboardingStatus)
+				am.Delete("/onboarding/{id}", h.AdminDeleteOnboarding)
 				am.Get("/onboarding/invites", h.AdminListOnboardingInvites)
 				am.Post("/onboarding/invites", h.AdminCreateOnboardingInvite)
 				am.Get("/campaigns", h.AdminListEmailCampaigns)
 				am.Post("/campaigns/send", h.AdminSendEmailCampaign)
+				am.Post("/campaigns/test", h.AdminSendTestCampaignEmail)
 			})
 
-			// Strict Admin-only mutations (reuses verified context role without re-parsing JWT)
+			// Strict Admin + Super Admin mutations
 			admin.Group(func(strict chi.Router) {
-				strict.Use(RequireRole(log, domain.RoleAdmin))
+				strict.Use(RequireRole(log, domain.RoleSuperAdmin, domain.RoleAdmin))
+				strict.Get("/audit-logs", h.AdminListAuditLogs)
 				strict.Post("/services", h.AdminCreateService)
 				strict.Patch("/services/{id}", h.AdminUpdateService)
 				strict.Delete("/services/{id}", h.AdminDeleteService)

@@ -10,6 +10,7 @@ type Role string
 
 // Supported RBAC roles.
 const (
+	RoleSuperAdmin     Role = "super_admin"
 	RoleAdmin          Role = "admin"
 	RoleAccountManager Role = "account_manager"
 	RoleSupport        Role = "support"
@@ -20,11 +21,16 @@ const (
 // Valid reports whether the role is one of the allowed enterprise RBAC roles.
 func (r Role) Valid() bool {
 	switch r {
-	case RoleAdmin, RoleAccountManager, RoleSupport, RoleStaff, RolePartner:
+	case RoleSuperAdmin, RoleAdmin, RoleAccountManager, RoleSupport, RoleStaff, RolePartner:
 		return true
 	default:
 		return false
 	}
+}
+
+// IsAdminLevel reports whether the role holds administrative privileges.
+func (r Role) IsAdminLevel() bool {
+	return r == RoleSuperAdmin || r == RoleAdmin
 }
 
 // InquiryType classifies the source or intent of a public inquiry.

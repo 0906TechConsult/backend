@@ -18,8 +18,9 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT NOT NULL UNIQUE,
     full_name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'account_manager', 'support', 'staff', 'partner')),
+    role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin', 'account_manager', 'support', 'staff', 'partner')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    email_verified_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -31,7 +32,7 @@ CREATE TRIGGER trg_users_updated_at
 CREATE TABLE IF NOT EXISTS staff_invites (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'account_manager', 'support', 'staff', 'partner')),
+    role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin', 'account_manager', 'support', 'staff', 'partner')),
     token_hash TEXT NOT NULL UNIQUE,
     invited_by UUID REFERENCES users(id) ON DELETE SET NULL,
     expires_at TIMESTAMPTZ NOT NULL,
@@ -41,6 +42,20 @@ CREATE TABLE IF NOT EXISTS staff_invites (
 
 CREATE INDEX IF NOT EXISTS idx_staff_invites_email ON staff_invites (email);
 CREATE INDEX IF NOT EXISTS idx_staff_invites_created ON staff_invites (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS auth_otps (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email       TEXT NOT NULL,
+    purpose     TEXT NOT NULL CHECK (purpose IN ('verify_email', 'reset_password')),
+    code_hash   TEXT NOT NULL,
+    attempts    INT NOT NULL DEFAULT 0,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_otps_email_purpose_created
+    ON auth_otps (email, purpose, created_at DESC);
 
 -- 2. Business Inquiries (Investors, Founders, Enterprise Clients, Corporate Training)
 CREATE TABLE IF NOT EXISTS inquiries (

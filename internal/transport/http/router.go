@@ -52,6 +52,21 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 		v1.With(RateLimitMiddleware(rdb, log, "upload", cfg.Rate.InquiryRPM)).
 			Post("/uploads/presign", h.PresignUpload)
 
+		// Public Live Support Chat & Automated Concierge
+		v1.Route("/chat", func(chat chi.Router) {
+			chat.With(RateLimitMiddleware(rdb, log, "chat_session", cfg.Rate.InquiryRPM)).
+				Post("/sessions", h.StartChatSession)
+			chat.With(RateLimitMiddleware(rdb, log, "chat_msg", cfg.Rate.AuthRPM)).
+				Post("/messages", h.SendChatMessage)
+			chat.With(RateLimitMiddleware(rdb, log, "chat_escalate", cfg.Rate.InquiryRPM)).
+				Post("/escalate", h.EscalateChat)
+			chat.Get("/stream", h.StreamChatVisitor)
+		})
+
+		// Meta WhatsApp Cloud API Webhook
+		v1.Get("/webhooks/whatsapp", h.WhatsAppWebhookVerify)
+		v1.Post("/webhooks/whatsapp", h.WhatsAppWebhookReceive)
+
 		// Authentication
 		v1.Route("/auth", func(auth chi.Router) {
 			auth.With(RateLimitMiddleware(rdb, log, "auth", cfg.Rate.AuthRPM)).
@@ -77,6 +92,13 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 			admin.Get("/team", h.AdminListTeam)
 			admin.Get("/faqs", h.AdminListFAQs)
 			admin.Get("/audit-logs", h.AdminListAuditLogs)
+
+			// Live Support & WhatsApp Inbox (accessible to Admin, Staff, and Partner)
+			admin.Get("/chat/conversations", h.AdminListChatConversations)
+			admin.Get("/chat/conversations/{id}", h.AdminGetChatConversation)
+			admin.Post("/chat/conversations/{id}/reply", h.AdminReplyChat)
+			admin.Patch("/chat/conversations/{id}", h.AdminUpdateChatStatus)
+			admin.Get("/chat/stream", h.AdminStreamChat)
 
 			// Strict Admin-only mutations (reuses verified context role without re-parsing JWT)
 			admin.Group(func(strict chi.Router) {

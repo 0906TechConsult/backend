@@ -250,7 +250,7 @@ CREATE TRIGGER trg_client_onboardings_updated_at
     BEFORE UPDATE ON client_onboardings
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- 14. Email Marketing Campaigns
+-- 13. Email Marketing Campaigns
 CREATE TABLE IF NOT EXISTS email_campaigns (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     subject TEXT NOT NULL,
@@ -268,7 +268,7 @@ CREATE TABLE IF NOT EXISTS email_campaigns (
 
 CREATE INDEX IF NOT EXISTS idx_email_campaigns_created ON email_campaigns (created_at DESC);
 
--- 15. Financials, Invoices & Revenue Tracking
+-- 14. Financials, Invoices & Revenue Tracking
 CREATE TABLE IF NOT EXISTS financial_records (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     invoice_number TEXT NOT NULL UNIQUE,
@@ -288,3 +288,46 @@ CREATE INDEX IF NOT EXISTS idx_financial_records_status_due ON financial_records
 CREATE TRIGGER trg_financial_records_updated_at
     BEFORE UPDATE ON financial_records
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 15. Live Support & WhatsApp Cloud API Chat
+CREATE TABLE IF NOT EXISTS chat_conversations (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    visitor_token     TEXT NOT NULL UNIQUE,
+    channel           TEXT NOT NULL DEFAULT 'web' CHECK (channel IN ('web', 'whatsapp')),
+    whatsapp_wa_id    TEXT NOT NULL DEFAULT '',
+    visitor_name      TEXT NOT NULL DEFAULT '',
+    visitor_email     TEXT NOT NULL DEFAULT '',
+    visitor_phone     TEXT NOT NULL DEFAULT '',
+    company_name      TEXT NOT NULL DEFAULT '',
+    topic             TEXT NOT NULL DEFAULT '',
+    status            TEXT NOT NULL DEFAULT 'bot' CHECK (status IN ('bot', 'open', 'assigned', 'resolved')),
+    assigned_admin_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    last_message_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_conversations_status_last_msg
+    ON chat_conversations (status, last_message_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_chat_conversations_whatsapp_wa_id
+    ON chat_conversations (whatsapp_wa_id)
+    WHERE whatsapp_wa_id <> '';
+
+CREATE TRIGGER trg_chat_conversations_updated_at
+    BEFORE UPDATE ON chat_conversations
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    conversation_id     UUID NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
+    sender_type         TEXT NOT NULL CHECK (sender_type IN ('visitor', 'bot', 'agent', 'system')),
+    sender_name         TEXT NOT NULL DEFAULT '',
+    body                TEXT NOT NULL,
+    external_message_id TEXT UNIQUE,
+    metadata            JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation_created
+    ON chat_messages (conversation_id, created_at ASC);

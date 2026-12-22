@@ -167,6 +167,7 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				strict.Patch("/users/{id}", h.AdminUpdateUser)
 				strict.Get("/staff-invites", h.AdminListStaffInvites)
 				strict.Post("/staff-invites", h.AdminCreateStaffInvite)
+				strict.Get("/site-settings", h.AdminGetSiteSettings)
 				strict.Put("/site-settings/{key}", h.AdminUpsertSiteSetting)
 				strict.Post("/projects", h.AdminCreateProject)
 				strict.Patch("/projects/{id}", h.AdminUpdateProject)

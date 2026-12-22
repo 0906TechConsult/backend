@@ -515,15 +515,25 @@ func (h *Handler) AdminCreateStaffInvite(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// AdminListAuditLogs returns paginated immutable audit log entries.
+// AdminListAuditLogs returns paginated immutable audit log entries with optional filters.
 func (h *Handler) AdminListAuditLogs(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parsePagination(r)
-	logs, err := h.svc.ListAuditLogs(r.Context(), limit, offset)
+	q := r.URL.Query()
+	action := q.Get("action")
+	resourceType := q.Get("resource_type")
+	search := q.Get("q")
+
+	logs, total, err := h.svc.ListAuditLogsFiltered(r.Context(), limit, offset, action, resourceType, search)
 	if err != nil {
 		WriteError(w, r, h.log, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"audit_logs": logs})
+	WriteJSON(w, http.StatusOK, map[string]any{
+		"audit_logs": logs,
+		"total":      total,
+		"limit":      limit,
+		"offset":     offset,
+	})
 }
 
 func parsePagination(r *http.Request) (limit, offset int) {

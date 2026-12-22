@@ -539,6 +539,16 @@ func (s *AppService) ListAuditLogs(ctx context.Context, limit, offset int) ([]do
 	return s.store.ListAuditLogs(ctx, limit, offset)
 }
 
+// ListAuditLogsFiltered returns paginated immutable audit log records with actor metadata and total count.
+func (s *AppService) ListAuditLogsFiltered(ctx context.Context, limit, offset int, action, resourceType, query string) ([]domain.AuditLog, int, error) {
+	return s.store.ListAuditLogsFiltered(ctx, limit, offset, strings.TrimSpace(action), strings.TrimSpace(resourceType), strings.TrimSpace(query))
+}
+
+// GetSiteSettings returns all persisted site configuration documents.
+func (s *AppService) GetSiteSettings(ctx context.Context) (map[string]json.RawMessage, error) {
+	return s.store.GetSiteSettings(ctx)
+}
+
 // Login authenticates a user and issues an access JWT + Redis-backed refresh token.
 func (s *AppService) Login(ctx context.Context, email, password string) (*TokenPair, error) {
 	email = strings.ToLower(strings.TrimSpace(email))

@@ -80,6 +80,16 @@ func (h *Handler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, sub)
 }
 
+// AdminGetSiteSettings returns all site configuration settings for the admin portal.
+func (h *Handler) AdminGetSiteSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := h.svc.GetSiteSettings(r.Context())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"settings": settings})
+}
+
 // AdminUpsertSiteSetting creates or updates a site setting by key.
 func (h *Handler) AdminUpsertSiteSetting(w http.ResponseWriter, r *http.Request) {
 	key := chi.URLParam(r, "key")
@@ -93,6 +103,16 @@ func (h *Handler) AdminUpsertSiteSetting(w http.ResponseWriter, r *http.Request)
 		WriteError(w, r, h.log, err)
 		return
 	}
+	h.svc.RecordAdminAudit(
+		r.Context(),
+		observability.ActorIDFromContext(r.Context()),
+		"site_setting.updated",
+		"site_setting",
+		res.Key,
+		clientIP(r),
+		r.UserAgent(),
+		map[string]any{"key": res.Key},
+	)
 	WriteJSON(w, http.StatusOK, res)
 }
 

@@ -83,6 +83,8 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 
 		// Tokenized Client Transparency Portal (plain-English status & value metrics)
 		v1.Get("/portal/{token}/status", h.GetClientPortalStatus)
+		// Signed License / Retainer Enforcement API for client websites & apps
+		v1.Get("/license/status", h.GetLicenseStatus)
 
 		// Authentication & Account Recovery / Bootstrap
 		v1.Route("/auth", func(auth chi.Router) {
@@ -145,6 +147,8 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				am.Post("/campaigns/test", h.AdminSendTestCampaignEmail)
 				am.Get("/platforms", h.AdminListPlatforms)
 				am.Post("/platforms", h.AdminCreatePlatform)
+				am.Get("/approvals", h.AdminListApprovals)
+				am.Post("/approvals", h.AdminCreateApproval)
 				am.Get("/plans", h.AdminListPlans)
 				am.Get("/subscriptions", h.AdminListSubscriptions)
 				am.Post("/subscriptions", h.AdminCreateSubscription)
@@ -160,6 +164,9 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				strict.Get("/audit-logs", h.AdminListAuditLogs)
 				strict.Post("/services", h.AdminCreateService)
 				strict.Post("/plans", h.AdminCreatePlan)
+				strict.Patch("/subscriptions/{id}/status", h.AdminUpdateSubscriptionStatus)
+				strict.With(RequireRole(log, domain.RoleSuperAdmin)).
+					Patch("/approvals/{id}/review", h.AdminReviewApproval)
 				strict.Patch("/services/{id}", h.AdminUpdateService)
 				strict.Delete("/services/{id}", h.AdminDeleteService)
 				strict.Get("/users", h.AdminListUsers)

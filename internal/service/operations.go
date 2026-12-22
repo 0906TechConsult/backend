@@ -17,6 +17,7 @@ import (
 
 	"github.com/0906TechConsult/backend/internal/domain"
 	"github.com/0906TechConsult/backend/internal/infrastructure/reports"
+	"github.com/0906TechConsult/backend/internal/repository/postgres"
 	"github.com/0906TechConsult/backend/internal/security"
 	"github.com/google/uuid"
 )
@@ -328,6 +329,95 @@ func (s *AppService) CreateClientSubscription(ctx context.Context, in CreateSubs
 
 func (s *AppService) ListClientSubscriptions(ctx context.Context) ([]domain.ClientSubscription, error) {
 	return s.store.ListClientSubscriptions(ctx)
+}
+
+func (s *AppService) CreateApprovalRequest(ctx context.Context, req *postgres.ApprovalRequest) error {
+	return s.store.CreateApprovalRequest(ctx, req)
+}
+
+func (s *AppService) ListApprovalRequests(ctx context.Context, status string, limit int) ([]postgres.ApprovalRequest, error) {
+	return s.store.ListApprovalRequests(ctx, status, limit)
+}
+
+func (s *AppService) ReviewApprovalRequest(ctx context.Context, id, reviewerID, decision, note string) (*postgres.ApprovalRequest, error) {
+	return s.store.ReviewApprovalRequest(ctx, id, reviewerID, decision, note)
+}
+
+// UpdateSubscriptionStatus lets Admins/Super Admins override subscription status (e.g. after bank transfer).
+func (s *AppService) UpdateSubscriptionStatus(ctx context.Context, subID string, status domain.SubscriptionStatus) error {
+	if _, err := uuid.Parse(subID); err != nil {
+		return domain.NewValidationError("invalid subscription id", nil)
+	}
+	switch status {
+	case domain.SubActive, domain.SubPastDue, domain.SubGracePeriod, domain.SubPaused, domain.SubCanceled, domain.SubTrialing:
+	default:
+		return domain.NewValidationError("invalid subscription status", nil)
+	}
+	return s.store.UpdateSubscriptionStatus(ctx, subID, status)
+}
+
+// LicenseStatusPayload is the HMAC-signed entitlement/retainer status served to client apps.
+type LicenseStatusPayload struct {
+	PlatformID      string   `json:"platform_id"`
+	Status          string   `json:"status"`
+	BannerMessage   string   `json:"banner_message"`
+	SSLExpiresAt    string   `json:"ssl_expires_at,omitempty"`
+	EnabledFeatures []string `json:"enabled_features"`
+	CheckedAt       string   `json:"checked_at"`
+	Signature       string   `json:"signature"`
+}
+
+// GetSignedLicenseStatus returns a signed retainer status payload for graceful client-side enforcement.
+func (s *AppService) GetSignedLicenseStatus(ctx context.Context, platformID string) (*LicenseStatusPayload, error) {
+	if _, err := uuid.Parse(platformID); err != nil {
+		return nil, domain.NewValidationError("invalid platform_id", nil)
+	}
+	plat, err := s.store.GetManagedPlatformByID(ctx, platformID)
+	if err != nil {
+		return nil, err
+	}
+	sub, _ := s.store.GetSubscriptionByPlatformID(ctx, platformID)
+
+	status := "active"
+	banner := "Your 0906 Technologies retainer is active."
+	features := []string{}
+	if sub != nil {
+		status = string(sub.Status)
+		_ = json.Unmarshal(sub.EnabledFeatures, &features)
+		switch sub.Status {
+		case domain.SubPastDue:
+			banner = "Payment overdue. Please settle your retainer invoice to avoid service interruption."
+		case domain.SubGracePeriod:
+			banner = "Grace period active. Service features will pause soon unless payment is confirmed."
+		case domain.SubPaused:
+			banner = "Service paused pending retainer renewal. Contact 0906 Technologies billing to reactivate immediately."
+		case domain.SubCanceled:
+			banner = "Subscription ended. Contact 0906 Technologies to restore managed services."
+		}
+	}
+
+	sslExp := ""
+	if plat.SSLExpiresAt != nil {
+		sslExp = plat.SSLExpiresAt.UTC().Format(time.RFC3339)
+	}
+	checkedAt := time.Now().UTC().Format(time.RFC3339)
+	sigInput := fmt.Sprintf("%s|%s|%s", platformID, status, checkedAt)
+	secret := strings.TrimSpace(s.cfg.Webhooks.MonitorSecret)
+	if secret == "" {
+		secret = s.cfg.Security.JWTSecret
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(sigInput))
+
+	return &LicenseStatusPayload{
+		PlatformID:      platformID,
+		Status:          status,
+		BannerMessage:   banner,
+		SSLExpiresAt:    sslExp,
+		EnabledFeatures: features,
+		CheckedAt:       checkedAt,
+		Signature:       hex.EncodeToString(mac.Sum(nil)),
+	}, nil
 }
 
 func (s *AppService) ListIncidentTickets(ctx context.Context, platformID, status string) ([]domain.IncidentTicket, error) {

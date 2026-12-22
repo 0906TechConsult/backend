@@ -503,3 +503,23 @@ CREATE TABLE IF NOT EXISTS client_reports (
 );
 
 CREATE INDEX IF NOT EXISTS idx_client_reports_platform ON client_reports (platform_id, period_end DESC);
+
+-- Executive Approval Queue (CEO / MD sign-off before sensitive GM/AM actions go live)
+CREATE TABLE IF NOT EXISTS approval_requests (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    action_type     TEXT NOT NULL,
+    target_type     TEXT NOT NULL DEFAULT '',
+    target_id       TEXT NOT NULL DEFAULT '',
+    title           TEXT NOT NULL,
+    payload         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status          TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'approved', 'rejected')),
+    requested_by    UUID REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_by     UUID REFERENCES users(id) ON DELETE SET NULL,
+    review_note     TEXT NOT NULL DEFAULT '',
+    reviewed_at     TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_approval_requests_status ON approval_requests (status, created_at DESC);

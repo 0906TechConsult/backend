@@ -298,6 +298,22 @@ func (s *Store) AdvanceSubscriptionDunning(ctx context.Context, subID string, ne
 	return err
 }
 
+func (s *Store) UpdateSubscriptionStatus(ctx context.Context, subID string, nextStatus domain.SubscriptionStatus) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE client_subscriptions
+		SET status = $2,
+		    dunning_step = CASE WHEN $2 IN ('active', 'trialing') THEN 0 ELSE dunning_step END,
+		    dunning_next_at = CASE WHEN $2 IN ('active', 'trialing', 'paused', 'canceled') THEN NULL ELSE dunning_next_at END
+		WHERE id = $1`, subID, string(nextStatus))
+	if err != nil {
+		return fmt.Errorf("update subscription status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.NewNotFoundError("subscription not found")
+	}
+	return nil
+}
+
 // CreateIncidentWithOutbox atomically marks the platform down, creates an incident ticket,
 // and enqueues a platform.down outbox event so the client outage email is never lost.
 func (s *Store) CreateIncidentWithOutbox(ctx context.Context, ticket *domain.IncidentTicket, alertEmails json.RawMessage, clientName, baseURL string) error {

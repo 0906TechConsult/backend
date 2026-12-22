@@ -10,6 +10,7 @@ import (
 // ChatChannel identifies the origin transport of a support conversation.
 type ChatChannel string
 
+// Supported chat origin channels.
 const (
 	ChatChannelWeb      ChatChannel = "web"
 	ChatChannelWhatsApp ChatChannel = "whatsapp"
@@ -18,6 +19,7 @@ const (
 // ChatStatus tracks the lifecycle state of a support conversation.
 type ChatStatus string
 
+// Chat conversation lifecycle statuses.
 const (
 	ChatStatusBot      ChatStatus = "bot"
 	ChatStatusOpen     ChatStatus = "open"
@@ -28,6 +30,7 @@ const (
 // ChatSenderType identifies who authored a message in a conversation.
 type ChatSenderType string
 
+// Chat message sender roles.
 const (
 	ChatSenderVisitor ChatSenderType = "visitor"
 	ChatSenderBot     ChatSenderType = "bot"

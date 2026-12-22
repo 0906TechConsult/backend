@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"strconv"
@@ -115,7 +116,7 @@ func (h *Handler) WhatsAppWebhookVerify(w http.ResponseWriter, r *http.Request) 
 	if mode == "subscribe" && expected != "" && subtle.ConstantTimeCompare([]byte(verifyToken), []byte(expected)) == 1 {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(challenge))
+		_, _ = w.Write([]byte(html.EscapeString(challenge)))
 		return
 	}
 	w.WriteHeader(http.StatusForbidden)

@@ -249,6 +249,7 @@ func (s *AppService) sendTransactionalEmail(ctx context.Context, to, subject, ht
 }
 
 func generateNumericOTP(digits int) (rawCode string, codeHash string, err error) {
+	const charset = "0123456789"
 	var b strings.Builder
 	ten := big.NewInt(10)
 	for i := 0; i < digits; i++ {
@@ -256,7 +257,7 @@ func generateNumericOTP(digits int) (rawCode string, codeHash string, err error)
 		if err != nil {
 			return "", "", fmt.Errorf("generate otp: %w", err)
 		}
-		b.WriteByte(byte('0' + n.Int64()))
+		b.WriteByte(charset[n.Int64()])
 	}
 	raw := b.String()
 	return raw, hashOTPCode(raw), nil

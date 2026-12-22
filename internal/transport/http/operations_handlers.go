@@ -222,6 +222,7 @@ func (h *Handler) AdminGenerateReport(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, res)
 }
 
+// AdminDownloadReport returns a presigned S3 download URL for a generated client report PDF.
 func (h *Handler) AdminDownloadReport(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	url, err := h.svc.GetClientReportDownloadURL(r.Context(), id)

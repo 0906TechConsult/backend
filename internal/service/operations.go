@@ -103,6 +103,7 @@ func (s *AppService) VerifyGitHubSignature(sigHeader string, body []byte) bool {
 	return subtle.ConstantTimeCompare([]byte(sigHex), []byte(expected)) == 1
 }
 
+// MonitorEventInput represents an inbound probe or telemetry event from the Monitor service.
 type MonitorEventInput struct {
 	EventType        string  `json:"event_type"` // platform.down | platform.recovered | platform.metrics
 	PlatformID       string  `json:"platform_id"`
@@ -192,6 +193,7 @@ func (s *AppService) HandleMonitorEvent(ctx context.Context, in MonitorEventInpu
 	return nil
 }
 
+// CreatePlatformInput defines the payload for registering a managed client platform.
 type CreatePlatformInput struct {
 	ClientName       string   `json:"client_name"`
 	ProjectID        *string  `json:"project_id"`
@@ -201,11 +203,13 @@ type CreatePlatformInput struct {
 	AlertEmails      []string `json:"alert_emails"`
 }
 
+// CreatePlatformResult returns the created platform and its one-time portal token.
 type CreatePlatformResult struct {
 	Platform    *domain.ManagedPlatform `json:"platform"`
 	PortalToken string                  `json:"portal_token"`
 }
 
+// CreateManagedPlatform registers a new managed client platform and generates its portal token.
 func (s *AppService) CreateManagedPlatform(ctx context.Context, in CreatePlatformInput) (*CreatePlatformResult, error) {
 	in.ClientName = strings.TrimSpace(in.ClientName)
 	in.BaseURL = strings.TrimSpace(in.BaseURL)
@@ -240,10 +244,12 @@ func (s *AppService) CreateManagedPlatform(ctx context.Context, in CreatePlatfor
 	return &CreatePlatformResult{Platform: p, PortalToken: portalToken}, nil
 }
 
+// ListManagedPlatforms returns all managed client platforms.
 func (s *AppService) ListManagedPlatforms(ctx context.Context) ([]domain.ManagedPlatform, error) {
 	return s.store.ListManagedPlatforms(ctx)
 }
 
+// CreatePlanInput defines the payload for creating a subscription plan.
 type CreatePlanInput struct {
 	Slug            string   `json:"slug"`
 	Name            string   `json:"name"`
@@ -253,6 +259,7 @@ type CreatePlanInput struct {
 	Features        []string `json:"features"`
 }
 
+// CreateSubscriptionPlan creates a new billable subscription plan.
 func (s *AppService) CreateSubscriptionPlan(ctx context.Context, in CreatePlanInput) (*domain.SubscriptionPlan, error) {
 	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
 	in.Name = strings.TrimSpace(in.Name)
@@ -281,10 +288,12 @@ func (s *AppService) CreateSubscriptionPlan(ctx context.Context, in CreatePlanIn
 	return p, nil
 }
 
+// ListSubscriptionPlans returns all subscription plans.
 func (s *AppService) ListSubscriptionPlans(ctx context.Context) ([]domain.SubscriptionPlan, error) {
 	return s.store.ListSubscriptionPlans(ctx)
 }
 
+// CreateSubscriptionInput defines the payload for assigning a subscription to a client.
 type CreateSubscriptionInput struct {
 	ClientName             string   `json:"client_name"`
 	ClientEmail            string   `json:"client_email"`
@@ -295,6 +304,7 @@ type CreateSubscriptionInput struct {
 	EnabledFeatures        []string `json:"enabled_features"`
 }
 
+// CreateClientSubscription creates a new client subscription.
 func (s *AppService) CreateClientSubscription(ctx context.Context, in CreateSubscriptionInput) (*domain.ClientSubscription, error) {
 	in.ClientName = strings.TrimSpace(in.ClientName)
 	in.ClientEmail = strings.ToLower(strings.TrimSpace(in.ClientEmail))
@@ -327,18 +337,22 @@ func (s *AppService) CreateClientSubscription(ctx context.Context, in CreateSubs
 	return sub, nil
 }
 
+// ListClientSubscriptions returns all client subscriptions.
 func (s *AppService) ListClientSubscriptions(ctx context.Context) ([]domain.ClientSubscription, error) {
 	return s.store.ListClientSubscriptions(ctx)
 }
 
+// CreateApprovalRequest submits a governance approval request.
 func (s *AppService) CreateApprovalRequest(ctx context.Context, req *postgres.ApprovalRequest) error {
 	return s.store.CreateApprovalRequest(ctx, req)
 }
 
+// ListApprovalRequests returns governance approval requests.
 func (s *AppService) ListApprovalRequests(ctx context.Context, status string, limit int) ([]postgres.ApprovalRequest, error) {
 	return s.store.ListApprovalRequests(ctx, status, limit)
 }
 
+// ReviewApprovalRequest records a super_admin decision on a pending approval request.
 func (s *AppService) ReviewApprovalRequest(ctx context.Context, id, reviewerID, decision, note string) (*postgres.ApprovalRequest, error) {
 	return s.store.ReviewApprovalRequest(ctx, id, reviewerID, decision, note)
 }
@@ -420,10 +434,12 @@ func (s *AppService) GetSignedLicenseStatus(ctx context.Context, platformID stri
 	}, nil
 }
 
+// ListIncidentTickets returns incident tickets filtered optionally by platform and status.
 func (s *AppService) ListIncidentTickets(ctx context.Context, platformID, status string) ([]domain.IncidentTicket, error) {
 	return s.store.ListIncidentTickets(ctx, platformID, status)
 }
 
+// CreateWorkLogInput defines the payload for recording a manual engineering work log.
 type CreateWorkLogInput struct {
 	PlatformID      string  `json:"platform_id"`
 	Category        string  `json:"category"`
@@ -433,6 +449,7 @@ type CreateWorkLogInput struct {
 	IsClientVisible bool    `json:"is_client_visible"`
 }
 
+// CreateWorkLog records a manual behind-the-scenes engineering work log entry.
 func (s *AppService) CreateWorkLog(ctx context.Context, in CreateWorkLogInput, performedBy string) (*domain.EngineeringWorkLog, error) {
 	if _, err := uuid.Parse(in.PlatformID); err != nil {
 		return nil, domain.NewValidationError("invalid platform_id", nil)
@@ -571,6 +588,7 @@ func (s *AppService) GenerateClientReport(ctx context.Context, platformID, clien
 	return rep, nil
 }
 
+// GetClientReportDownloadURL generates a short-lived presigned S3 GET URL for a client report PDF.
 func (s *AppService) GetClientReportDownloadURL(ctx context.Context, reportID string) (string, error) {
 	if s.s3 == nil {
 		return "", &domain.AppError{

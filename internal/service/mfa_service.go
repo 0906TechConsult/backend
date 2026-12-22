@@ -25,7 +25,7 @@ func (s *AppService) GetMFAStatus(ctx context.Context, userID string) (bool, err
 }
 
 // EnrollMFA generates a new TOTP secret and otpauth provisioning URI for a user.
-func (s *AppService) EnrollMFA(ctx context.Context, userID, email string) (*MFAEnrollResult, error) {
+func (s *AppService) EnrollMFA(_ context.Context, userID, email string) (*MFAEnrollResult, error) {
 	secret, err := security.GenerateTOTPSecret()
 	if err != nil {
 		return nil, err

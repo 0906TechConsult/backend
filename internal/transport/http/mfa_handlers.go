@@ -6,6 +6,7 @@ import (
 	"github.com/0906TechConsult/backend/internal/observability"
 )
 
+// AuthMFAStatus returns whether MFA is enabled for the authenticated user.
 func (h *Handler) AuthMFAStatus(w http.ResponseWriter, r *http.Request) {
 	actorID := observability.ActorIDFromContext(r.Context())
 	enabled, err := h.svc.GetMFAStatus(r.Context(), actorID)
@@ -16,6 +17,7 @@ func (h *Handler) AuthMFAStatus(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]bool{"mfa_enabled": enabled})
 }
 
+// AuthMFAEnroll initiates TOTP MFA enrollment for the authenticated user.
 func (h *Handler) AuthMFAEnroll(w http.ResponseWriter, r *http.Request) {
 	actorID := observability.ActorIDFromContext(r.Context())
 	user, err := h.svc.GetCurrentUser(r.Context(), actorID)
@@ -36,6 +38,7 @@ type mfaConfirmRequest struct {
 	Code   string `json:"code"`
 }
 
+// AuthMFAConfirm verifies the TOTP code and activates MFA for the authenticated user.
 func (h *Handler) AuthMFAConfirm(w http.ResponseWriter, r *http.Request) {
 	actorID := observability.ActorIDFromContext(r.Context())
 	var req mfaConfirmRequest
@@ -56,6 +59,7 @@ type mfaDisableRequest struct {
 	Code string `json:"code"`
 }
 
+// AuthMFADisable disables MFA after verifying a valid TOTP or recovery code.
 func (h *Handler) AuthMFADisable(w http.ResponseWriter, r *http.Request) {
 	actorID := observability.ActorIDFromContext(r.Context())
 	var req mfaDisableRequest

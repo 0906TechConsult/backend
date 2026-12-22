@@ -9,11 +9,13 @@ import (
 	"github.com/0906TechConsult/backend/internal/security"
 )
 
+// MFAEnrollResult holds the TOTP secret and otpauth URI returned during MFA enrollment.
 type MFAEnrollResult struct {
 	Secret     string `json:"secret"`
 	OTPAuthURI string `json:"otpauth_uri"`
 }
 
+// GetMFAStatus returns whether TOTP MFA is enabled for the user.
 func (s *AppService) GetMFAStatus(ctx context.Context, userID string) (bool, error) {
 	st, err := s.store.GetUserMFA(ctx, userID)
 	if err != nil {
@@ -22,6 +24,7 @@ func (s *AppService) GetMFAStatus(ctx context.Context, userID string) (bool, err
 	return st.Enabled, nil
 }
 
+// EnrollMFA generates a new TOTP secret and otpauth provisioning URI for a user.
 func (s *AppService) EnrollMFA(ctx context.Context, userID, email string) (*MFAEnrollResult, error) {
 	secret, err := security.GenerateTOTPSecret()
 	if err != nil {
@@ -34,6 +37,7 @@ func (s *AppService) EnrollMFA(ctx context.Context, userID, email string) (*MFAE
 	}, nil
 }
 
+// ConfirmMFA verifies the initial TOTP code, enables MFA, and returns one-time recovery codes.
 func (s *AppService) ConfirmMFA(ctx context.Context, userID, secret, code string) ([]string, error) {
 	if !security.VerifyTOTP(secret, code, time.Now().UTC()) {
 		return nil, domain.NewValidationError("invalid 6-digit authenticator code", nil)
@@ -52,6 +56,7 @@ func (s *AppService) ConfirmMFA(ctx context.Context, userID, secret, code string
 	return plain, nil
 }
 
+// DisableMFA verifies a valid TOTP or recovery code and disables MFA for the user.
 func (s *AppService) DisableMFA(ctx context.Context, userID, code string) error {
 	st, err := s.store.GetUserMFA(ctx, userID)
 	if err != nil {

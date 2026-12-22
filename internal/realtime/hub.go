@@ -1,3 +1,4 @@
+// Package realtime provides an in-memory pub/sub hub for live support events.
 package realtime
 
 import (
@@ -9,6 +10,7 @@ import (
 // EventType enumerates supported real-time Live Support events.
 type EventType string
 
+// Supported real-time live support event types.
 const (
 	EventMessageNew           EventType = "message.new"
 	EventMessageRead          EventType = "message.read"

@@ -1,8 +1,10 @@
 package httptransport
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"strconv"
@@ -21,7 +23,12 @@ func (h *Handler) StartChatSession(w http.ResponseWriter, r *http.Request) {
 		VisitorToken string `json:"visitor_token"`
 		Topic        string `json:"topic"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&body)
+	if r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &body); err != nil {
+			WriteError(w, r, h.log, err)
+			return
+		}
+	}
 
 	detail, err := h.svc.StartOrResumeChatSession(r.Context(), body.VisitorToken, body.Topic)
 	if err != nil {
@@ -37,8 +44,8 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 		VisitorToken string `json:"visitor_token"`
 		Body         string `json:"body"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&body); err != nil {
-		WriteError(w, r, h.log, domain.NewValidationError("invalid JSON payload", nil))
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
 		return
 	}
 
@@ -60,8 +67,8 @@ func (h *Handler) EscalateChat(w http.ResponseWriter, r *http.Request) {
 		Company      string `json:"company"`
 		Topic        string `json:"topic"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&body); err != nil {
-		WriteError(w, r, h.log, domain.NewValidationError("invalid JSON payload", nil))
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
 		return
 	}
 
@@ -106,10 +113,10 @@ func (h *Handler) WhatsAppWebhookVerify(w http.ResponseWriter, r *http.Request) 
 	challenge := r.URL.Query().Get("hub.challenge")
 
 	expected := strings.TrimSpace(h.cfgWhatsAppVerifyToken())
-	if mode == "subscribe" && expected != "" && verifyToken == expected {
+	if mode == "subscribe" && expected != "" && subtle.ConstantTimeCompare([]byte(verifyToken), []byte(expected)) == 1 {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(challenge))
+		_, _ = w.Write([]byte(html.EscapeString(challenge)))
 		return
 	}
 	w.WriteHeader(http.StatusForbidden)
@@ -177,8 +184,8 @@ func (h *Handler) AdminReplyChat(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Body string `json:"body"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&body); err != nil {
-		WriteError(w, r, h.log, domain.NewValidationError("invalid JSON payload", nil))
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
 		return
 	}
 
@@ -204,8 +211,8 @@ func (h *Handler) AdminUpdateChatStatus(w http.ResponseWriter, r *http.Request) 
 	var body struct {
 		Status domain.ChatStatus `json:"status"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&body); err != nil {
-		WriteError(w, r, h.log, domain.NewValidationError("invalid JSON payload", nil))
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
 		return
 	}
 
@@ -241,6 +248,10 @@ func serveSSE[T any](w http.ResponseWriter, r *http.Request, ch <-chan T) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+
+	// Clear the server WriteTimeout for this long-lived SSE connection.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")

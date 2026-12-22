@@ -24,6 +24,8 @@ const (
 	TaskSendInquiryEmails     = "email:inquiry_submitted"
 	TaskSendCampaignEmails    = "email:campaign_send"
 	TaskSendOnboardingWelcome = "email:onboarding_activated"
+	TaskPlatformDown          = "email:platform_down"
+	TaskPlatformRecovered     = "email:platform_recovered"
 )
 
 // Runner manages both the Asynq task server and the PostgreSQL Outbox relay.
@@ -72,6 +74,8 @@ func (r *Runner) Start(ctx context.Context) error {
 	mux.HandleFunc(TaskSendInquiryEmails, r.handleInquirySubmitted)
 	mux.HandleFunc(TaskSendCampaignEmails, r.handleCampaignSend)
 	mux.HandleFunc(TaskSendOnboardingWelcome, r.handleOnboardingActivated)
+	mux.HandleFunc(TaskPlatformDown, r.handlePlatformDown)
+	mux.HandleFunc(TaskPlatformRecovered, r.handlePlatformRecovered)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -111,8 +115,9 @@ func (r *Runner) Start(ctx context.Context) error {
 			r.cleanupStaleAttachments(tickCtx)
 			cancel()
 		case <-overdueTicker.C:
-			tickCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			tickCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			r.markOverdueInvoices(tickCtx)
+			r.processSubscriptionDunning(tickCtx)
 			cancel()
 		}
 	}
@@ -165,6 +170,10 @@ func (r *Runner) relayOutbox(ctx context.Context) {
 			task = asynq.NewTask(TaskSendCampaignEmails, ev.Payload, asynq.MaxRetry(3), asynq.Queue("default"))
 		case "onboarding.activated":
 			task = asynq.NewTask(TaskSendOnboardingWelcome, ev.Payload, asynq.MaxRetry(3), asynq.Queue("default"))
+		case "platform.down":
+			task = asynq.NewTask(TaskPlatformDown, ev.Payload, asynq.MaxRetry(5), asynq.Queue("critical"))
+		case "platform.recovered":
+			task = asynq.NewTask(TaskPlatformRecovered, ev.Payload, asynq.MaxRetry(5), asynq.Queue("critical"))
 		}
 
 		if task != nil {

@@ -4,6 +4,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/mail"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/0906TechConsult/backend/internal/config"
 	"github.com/0906TechConsult/backend/internal/domain"
 	"github.com/0906TechConsult/backend/internal/infrastructure/s3"
+	"github.com/0906TechConsult/backend/internal/observability"
 	"github.com/0906TechConsult/backend/internal/repository/postgres"
 	"github.com/0906TechConsult/backend/internal/repository/redis"
 	"github.com/0906TechConsult/backend/internal/security"
@@ -59,6 +61,15 @@ type CreateUserInput struct {
 	Role     domain.Role `json:"role"`
 }
 
+// RegisterStaffInput holds validated fields for staff self-registration or invite-based sign-up.
+type RegisterStaffInput struct {
+	FullName   string      `json:"full_name"`
+	Email      string      `json:"email"`
+	Password   string      `json:"password"`
+	Role       domain.Role `json:"role"`
+	InviteCode string      `json:"invite_code"`
+}
+
 // TokenPair holds issued access/refresh tokens and the authenticated user profile.
 type TokenPair struct {
 	AccessToken  string       `json:"access_token"`
@@ -99,8 +110,10 @@ func (s *AppService) SubmitInquiry(ctx context.Context, in CreateInquiryInput, i
 	if len(in.FullName) < 2 || len(in.FullName) > 120 {
 		fields["full_name"] = "must be between 2 and 120 characters"
 	}
-	if _, err := mail.ParseAddress(in.Email); err != nil {
-		fields["email"] = "must be a valid email address"
+	if cleanEmail, errMsg := ValidateStrictEmail(in.Email); errMsg != "" {
+		fields["email"] = errMsg
+	} else {
+		in.Email = cleanEmail
 	}
 	if len(in.Message) < 10 || len(in.Message) > 5000 {
 		fields["message"] = "must be between 10 and 5000 characters"
@@ -350,11 +363,15 @@ func (s *AppService) ListUsers(ctx context.Context, limit, offset int) ([]domain
 func (s *AppService) CreateUser(ctx context.Context, in CreateUserInput) (*domain.User, error) {
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 	in.FullName = strings.TrimSpace(in.FullName)
+	in.Role = RoleFromString(string(in.Role))
 	if _, err := mail.ParseAddress(in.Email); err != nil || in.FullName == "" || len(in.Password) < 10 {
 		return nil, domain.NewValidationError("valid email, full_name, and password (>= 10 chars) are required", nil)
 	}
-	if in.Role != domain.RoleAdmin && in.Role != domain.RoleStaff && in.Role != domain.RolePartner {
-		return nil, domain.NewValidationError("role must be admin, staff, or partner", nil)
+	if !in.Role.Valid() {
+		return nil, domain.NewValidationError("role must be super_admin, admin, account_manager, support, staff, or partner", nil)
+	}
+	if in.Role.IsAdminLevel() && domain.Role(observability.ActorRoleFromContext(ctx)) != domain.RoleSuperAdmin {
+		return nil, domain.NewForbiddenError("only a super_admin can provision admin or super_admin accounts")
 	}
 	hash, err := security.HashPassword(in.Password)
 	if err != nil {
@@ -373,9 +390,163 @@ func (s *AppService) CreateUser(ctx context.Context, in CreateUserInput) (*domai
 	return u, nil
 }
 
+// RegisterStaffAccount registers a new staff account via admin invite code (auto-activated)
+// or open sign-up (pending admin approval). Self-registration as admin or partner requires an invite.
+func (s *AppService) RegisterStaffAccount(ctx context.Context, in RegisterStaffInput) (*domain.User, error) {
+	fields := make(map[string]string)
+
+	in.FullName = strings.TrimSpace(in.FullName)
+	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
+	in.InviteCode = strings.TrimSpace(in.InviteCode)
+	in.Role = RoleFromString(string(in.Role))
+
+	if len(in.FullName) < 2 || len(in.FullName) > 120 {
+		fields["full_name"] = "must be between 2 and 120 characters"
+	}
+	if cleanEmail, errMsg := ValidateStrictEmail(in.Email); errMsg != "" {
+		fields["email"] = errMsg
+	} else {
+		in.Email = cleanEmail
+	}
+	if pwErr := ValidatePasswordStrength(in.Password); pwErr != "" {
+		fields["password"] = pwErr
+	}
+
+	if in.InviteCode == "" {
+		switch in.Role {
+		case domain.RoleAccountManager, domain.RoleSupport, domain.RoleStaff:
+		default:
+			fields["role"] = "must be one of: account_manager, support, staff"
+		}
+	}
+
+	if len(fields) > 0 {
+		return nil, domain.NewValidationError("invalid registration payload", fields)
+	}
+
+	assignedRole := in.Role
+	isActive := false
+	var invite *domain.StaffInvite
+
+	if in.InviteCode != "" {
+		if s.store == nil {
+			return nil, domain.ErrInternal
+		}
+		tokenHash := security.HashToken(in.InviteCode)
+		var err error
+		invite, err = s.store.GetValidStaffInviteByTokenHash(ctx, tokenHash)
+		if err != nil {
+			return nil, err
+		}
+		if invite.Email != "" && !strings.EqualFold(invite.Email, in.Email) {
+			return nil, domain.NewValidationError("invite code does not match email address", map[string]string{
+				"invite_code": "issued for a different email address",
+			})
+		}
+		assignedRole = invite.Role
+		isActive = true
+	}
+
+	hash, err := security.HashPassword(in.Password)
+	if err != nil {
+		return nil, err
+	}
+
+	u := &domain.User{
+		Email:        in.Email,
+		FullName:     in.FullName,
+		PasswordHash: hash,
+		Role:         assignedRole,
+		IsActive:     isActive,
+	}
+	if err := s.store.CreateUser(ctx, u); err != nil {
+		return nil, err
+	}
+
+	if invite != nil {
+		if err := s.store.MarkStaffInviteUsed(ctx, invite.ID); err != nil {
+			return nil, err
+		}
+		_ = s.store.MarkUserEmailVerified(ctx, u.Email)
+	} else {
+		_ = s.SendVerificationOTP(ctx, u.Email, u.FullName)
+	}
+
+	return u, nil
+}
+
+// CreateStaffInvite generates a single-use staff registration invite code (valid for 7 days).
+func (s *AppService) CreateStaffInvite(ctx context.Context, adminID, email string, role domain.Role) (string, *domain.StaffInvite, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	role = RoleFromString(string(role))
+
+	fields := make(map[string]string)
+	if _, err := mail.ParseAddress(email); err != nil {
+		fields["email"] = "must be a valid email address"
+	}
+	if !role.Valid() {
+		fields["role"] = "must be one of: super_admin, admin, account_manager, support, staff, partner"
+	} else if role.IsAdminLevel() && domain.Role(observability.ActorRoleFromContext(ctx)) != domain.RoleSuperAdmin {
+		return "", nil, domain.NewForbiddenError("only a super_admin can issue admin or super_admin invites")
+	}
+	if len(fields) > 0 {
+		return "", nil, domain.NewValidationError("invalid staff invite payload", fields)
+	}
+
+	rawCode, err := security.RandomToken(24)
+	if err != nil {
+		return "", nil, err
+	}
+
+	var invitedBy *string
+	if adminID != "" {
+		invitedBy = &adminID
+	}
+
+	inv := &domain.StaffInvite{
+		Email:     email,
+		Role:      role,
+		TokenHash: security.HashToken(rawCode),
+		InvitedBy: invitedBy,
+		ExpiresAt: time.Now().UTC().Add(7 * 24 * time.Hour),
+	}
+	if err := s.store.CreateStaffInvite(ctx, inv); err != nil {
+		return "", nil, err
+	}
+
+	_ = s.sendTransactionalEmail(
+		ctx,
+		email,
+		"0906 Technologies — Staff Portal Invitation",
+		renderBrandedEmail(
+			"You're Invited to 0906 Portal",
+			"Hello,",
+			fmt.Sprintf("You have been invited to join the 0906 Technologies CRM & Portal with the %s role. Use the one-time invite code below when creating your account at /portal/login (valid for 7 days).", string(role)),
+			rawCode,
+		),
+	)
+
+	return rawCode, inv, nil
+}
+
+// ListStaffInvites returns recent staff registration invites.
+func (s *AppService) ListStaffInvites(ctx context.Context) ([]domain.StaffInvite, error) {
+	return s.store.ListStaffInvites(ctx)
+}
+
 // ListAuditLogs returns recent immutable audit log records.
 func (s *AppService) ListAuditLogs(ctx context.Context, limit, offset int) ([]domain.AuditLog, error) {
 	return s.store.ListAuditLogs(ctx, limit, offset)
+}
+
+// ListAuditLogsFiltered returns paginated immutable audit log records with actor metadata and total count.
+func (s *AppService) ListAuditLogsFiltered(ctx context.Context, limit, offset int, action, resourceType, query string) ([]domain.AuditLog, int, error) {
+	return s.store.ListAuditLogsFiltered(ctx, limit, offset, strings.TrimSpace(action), strings.TrimSpace(resourceType), strings.TrimSpace(query))
+}
+
+// GetSiteSettings returns all persisted site configuration documents.
+func (s *AppService) GetSiteSettings(ctx context.Context) (map[string]json.RawMessage, error) {
+	return s.store.GetSiteSettings(ctx)
 }
 
 // Login authenticates a user and issues an access JWT + Redis-backed refresh token.

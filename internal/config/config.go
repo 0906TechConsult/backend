@@ -24,6 +24,15 @@ type Config struct {
 	Rate      RateLimitConfig
 	Bootstrap BootstrapConfig
 	WhatsApp  WhatsAppConfig
+	Webhooks  WebhooksConfig
+}
+
+// WebhooksConfig holds HMAC secrets for monitoring, payment gateways, and GitHub CI webhooks.
+type WebhooksConfig struct {
+	MonitorSecret  string
+	PaystackSecret string
+	StripeSecret   string
+	GitHubSecret   string
 }
 
 // WhatsAppConfig holds Meta WhatsApp Cloud API credentials and webhook settings.
@@ -42,10 +51,11 @@ func (w WhatsAppConfig) IsConfigured() bool {
 
 // BootstrapConfig controls startup migrations and initial data/admin seeding.
 type BootstrapConfig struct {
-	AutoMigrate   bool
-	AdminEmail    string
-	AdminPassword string
-	AdminName     string
+	AutoMigrate        bool
+	AdminEmail         string
+	AdminPassword      string
+	AdminName          string
+	SuperAdminSetupKey string
 }
 
 // AppConfig holds application identity and lifecycle settings.
@@ -196,10 +206,11 @@ func Load() (*Config, error) {
 			AuthRPM:    getInt("RATE_LIMIT_AUTH_RPM", 15),
 		},
 		Bootstrap: BootstrapConfig{
-			AutoMigrate:   getBool("AUTO_MIGRATE", true),
-			AdminEmail:    getEnv("BOOTSTRAP_ADMIN_EMAIL", ""),
-			AdminPassword: getEnv("BOOTSTRAP_ADMIN_PASSWORD", ""),
-			AdminName:     getEnv("BOOTSTRAP_ADMIN_NAME", "0906 Admin"),
+			AutoMigrate:        getBool("AUTO_MIGRATE", true),
+			AdminEmail:         getEnv("BOOTSTRAP_ADMIN_EMAIL", ""),
+			AdminPassword:      getEnv("BOOTSTRAP_ADMIN_PASSWORD", ""),
+			AdminName:          getEnv("BOOTSTRAP_ADMIN_NAME", "0906 Admin"),
+			SuperAdminSetupKey: getEnv("SUPER_ADMIN_SETUP_KEY", ""),
 		},
 		WhatsApp: WhatsAppConfig{
 			AccessToken:        getEnv("WHATSAPP_ACCESS_TOKEN", ""),
@@ -207,6 +218,12 @@ func Load() (*Config, error) {
 			WebhookVerifyToken: getEnv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", ""),
 			AppSecret:          getEnv("WHATSAPP_APP_SECRET", ""),
 			APIVersion:         getEnv("WHATSAPP_API_VERSION", "v21.0"),
+		},
+		Webhooks: WebhooksConfig{
+			MonitorSecret:  getEnv("MONITOR_WEBHOOK_SECRET", ""),
+			PaystackSecret: getEnv("PAYSTACK_SECRET_KEY", ""),
+			StripeSecret:   getEnv("STRIPE_WEBHOOK_SECRET", ""),
+			GitHubSecret:   getEnv("GITHUB_WEBHOOK_SECRET", ""),
 		},
 	}
 

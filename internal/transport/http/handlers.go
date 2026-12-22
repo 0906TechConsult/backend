@@ -197,9 +197,11 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 // Logout revokes the active access token JTI and refresh token.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	var req refreshRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		WriteError(w, r, h.log, err)
-		return
+	if r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &req); err != nil {
+			WriteError(w, r, h.log, err)
+			return
+		}
 	}
 
 	jti := observability.TokenJTIFromContext(r.Context())
@@ -355,15 +357,183 @@ func (h *Handler) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, u)
 }
 
-// AdminListAuditLogs returns paginated immutable audit log entries.
-func (h *Handler) AdminListAuditLogs(w http.ResponseWriter, r *http.Request) {
-	limit, offset := parsePagination(r)
-	logs, err := h.svc.ListAuditLogs(r.Context(), limit, offset)
+// SetupStatus reports whether initial Super Admin bootstrapping is available.
+func (h *Handler) SetupStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := h.svc.GetSuperAdminSetupStatus(r.Context())
 	if err != nil {
 		WriteError(w, r, h.log, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"audit_logs": logs})
+	WriteJSON(w, http.StatusOK, status)
+}
+
+// SetupSuperAdmin creates the initial Super Admin account (auto-locks once one exists).
+func (h *Handler) SetupSuperAdmin(w http.ResponseWriter, r *http.Request) {
+	var in service.BootstrapSuperAdminInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	pair, err := h.svc.BootstrapSuperAdmin(r.Context(), in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, pair)
+}
+
+// ForgotPassword sends a 6-digit password reset OTP email.
+func (h *Handler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email string `json:"email"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	if err := h.svc.RequestPasswordResetOTP(r.Context(), body.Email); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]string{
+		"message": "If an account exists for that email, a 6-digit reset code has been sent.",
+	})
+}
+
+// ResetPassword verifies a 6-digit OTP and updates the account password.
+func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email       string `json:"email"`
+		Code        string `json:"code"`
+		NewPassword string `json:"new_password"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	if err := h.svc.ResetPasswordWithOTP(r.Context(), body.Email, body.Code, body.NewPassword); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]string{
+		"message": "Password reset successful. You can now sign in.",
+	})
+}
+
+// VerifyEmailOTP verifies a 6-digit email verification OTP.
+func (h *Handler) VerifyEmailOTP(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email string `json:"email"`
+		Code  string `json:"code"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	if err := h.svc.VerifyEmailWithOTP(r.Context(), body.Email, body.Code); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]string{
+		"message": "Email verified successfully.",
+	})
+}
+
+// ResendEmailOTP resends a 6-digit email verification OTP.
+func (h *Handler) ResendEmailOTP(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email string `json:"email"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	if err := h.svc.SendVerificationOTP(r.Context(), body.Email, ""); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]string{
+		"message": "Verification code sent.",
+	})
+}
+
+// Register handles public staff account registration (via invite code or pending admin approval).
+func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
+	var in service.RegisterStaffInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	u, err := h.svc.RegisterStaffAccount(r.Context(), in)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	if u.IsActive {
+		pair, err := h.svc.Login(r.Context(), u.Email, in.Password)
+		if err == nil {
+			WriteJSON(w, http.StatusCreated, pair)
+			return
+		}
+	}
+	WriteJSON(w, http.StatusCreated, map[string]any{
+		"user":             u,
+		"pending_approval": !u.IsActive,
+		"message":          "Account registered and pending administrator approval.",
+	})
+}
+
+// AdminListStaffInvites returns recent single-use staff registration invites.
+func (h *Handler) AdminListStaffInvites(w http.ResponseWriter, r *http.Request) {
+	invites, err := h.svc.ListStaffInvites(r.Context())
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"invites": invites})
+}
+
+// AdminCreateStaffInvite generates a single-use staff invite code for a target email & role.
+func (h *Handler) AdminCreateStaffInvite(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email string      `json:"email"`
+		Role  domain.Role `json:"role"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	adminID := observability.ActorIDFromContext(r.Context())
+	rawCode, inv, err := h.svc.CreateStaffInvite(r.Context(), adminID, body.Email, body.Role)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, map[string]any{
+		"invite_code": rawCode,
+		"invite":      inv,
+	})
+}
+
+// AdminListAuditLogs returns paginated immutable audit log entries with optional filters.
+func (h *Handler) AdminListAuditLogs(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parsePagination(r)
+	q := r.URL.Query()
+	action := q.Get("action")
+	resourceType := q.Get("resource_type")
+	search := q.Get("q")
+
+	logs, total, err := h.svc.ListAuditLogsFiltered(r.Context(), limit, offset, action, resourceType, search)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{
+		"audit_logs": logs,
+		"total":      total,
+		"limit":      limit,
+		"offset":     offset,
+	})
 }
 
 func parsePagination(r *http.Request) (limit, offset int) {

@@ -10,10 +10,28 @@ type Role string
 
 // Supported RBAC roles.
 const (
-	RoleAdmin   Role = "admin"
-	RoleStaff   Role = "staff"
-	RolePartner Role = "partner"
+	RoleSuperAdmin     Role = "super_admin"
+	RoleAdmin          Role = "admin"
+	RoleAccountManager Role = "account_manager"
+	RoleSupport        Role = "support"
+	RoleStaff          Role = "staff"
+	RolePartner        Role = "partner"
 )
+
+// Valid reports whether the role is one of the allowed enterprise RBAC roles.
+func (r Role) Valid() bool {
+	switch r {
+	case RoleSuperAdmin, RoleAdmin, RoleAccountManager, RoleSupport, RoleStaff, RolePartner:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsAdminLevel reports whether the role holds administrative privileges.
+func (r Role) IsAdminLevel() bool {
+	return r == RoleSuperAdmin || r == RoleAdmin
+}
 
 // InquiryType classifies the source or intent of a public inquiry.
 type InquiryType string
@@ -68,6 +86,18 @@ type User struct {
 	IsActive     bool      `json:"is_active"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// StaffInvite represents an admin-issued single-use staff registration invite.
+type StaffInvite struct {
+	ID        string     `json:"id"`
+	Email     string     `json:"email"`
+	Role      Role       `json:"role"`
+	TokenHash string     `json:"-"`
+	InvitedBy *string    `json:"invited_by,omitempty"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	UsedAt    *time.Time `json:"used_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 // Inquiry represents a submitted investor, founder, or client inquiry.
@@ -156,6 +186,9 @@ type OutboxEvent struct {
 type AuditLog struct {
 	ID           string          `json:"id"`
 	ActorID      *string         `json:"actor_id,omitempty"`
+	ActorName    string          `json:"actor_name,omitempty"`
+	ActorEmail   string          `json:"actor_email,omitempty"`
+	ActorRole    string          `json:"actor_role,omitempty"`
 	Action       string          `json:"action"`
 	ResourceType string          `json:"resource_type"`
 	ResourceID   string          `json:"resource_id"`

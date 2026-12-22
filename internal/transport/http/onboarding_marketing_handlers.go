@@ -83,6 +83,17 @@ func (h *Handler) AdminUpdateOnboardingStatus(w http.ResponseWriter, r *http.Req
 	WriteJSON(w, http.StatusOK, res)
 }
 
+// AdminDeleteOnboarding permanently removes a client onboarding record.
+func (h *Handler) AdminDeleteOnboarding(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := h.svc.DeleteClientOnboarding(r.Context(), id); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	h.svc.RecordAdminAudit(r.Context(), observability.ActorIDFromContext(r.Context()), "onboarding.deleted", "client_onboarding", id, clientIP(r), r.UserAgent(), nil)
+	WriteJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
 // AdminCreateOnboardingInvite generates a client onboarding invite link.
 func (h *Handler) AdminCreateOnboardingInvite(w http.ResponseWriter, r *http.Request) {
 	var in service.CreateInviteInput
@@ -125,6 +136,44 @@ func (h *Handler) AdminSendEmailCampaign(w http.ResponseWriter, r *http.Request)
 	}
 	h.svc.RecordAdminAudit(r.Context(), actorID, "campaign.queued", "email_campaign", res.ID, clientIP(r), r.UserAgent(), map[string]any{"subject": res.Subject, "segment": res.AudienceSegment})
 	WriteJSON(w, http.StatusAccepted, res)
+}
+
+// AdminSendTestCampaignEmail sends a single preview email before dispatching a campaign.
+func (h *Handler) AdminSendTestCampaignEmail(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ToEmail string                    `json:"to_email"`
+		Draft   service.SendCampaignInput `json:"draft"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	if err := h.svc.SendTestCampaignEmail(r.Context(), body.ToEmail, body.Draft); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]string{"status": "sent"})
+}
+
+// AdminBulkImportSubscribers imports validated CSV/manual contacts into subscribers.
+func (h *Handler) AdminBulkImportSubscribers(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Emails         []string `json:"emails"`
+		SubscriberType string   `json:"subscriber_type"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	imported, skipped, err := h.svc.BulkImportSubscribers(r.Context(), body.Emails, body.SubscriberType)
+	if err != nil {
+		WriteError(w, r, h.log, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, map[string]int{
+		"imported": imported,
+		"skipped":  skipped,
+	})
 }
 
 // AdminListEmailCampaigns returns paginated email campaigns.

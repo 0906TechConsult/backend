@@ -18,8 +18,9 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT NOT NULL UNIQUE,
     full_name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'staff', 'partner')),
+    role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin', 'account_manager', 'support', 'staff', 'partner')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    email_verified_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -27,6 +28,34 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TRIGGER trg_users_updated_at
     BEFORE UPDATE ON users
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS staff_invites (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin', 'account_manager', 'support', 'staff', 'partner')),
+    token_hash TEXT NOT NULL UNIQUE,
+    invited_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_staff_invites_email ON staff_invites (email);
+CREATE INDEX IF NOT EXISTS idx_staff_invites_created ON staff_invites (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS auth_otps (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email       TEXT NOT NULL,
+    purpose     TEXT NOT NULL CHECK (purpose IN ('verify_email', 'reset_password')),
+    code_hash   TEXT NOT NULL,
+    attempts    INT NOT NULL DEFAULT 0,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_otps_email_purpose_created
+    ON auth_otps (email, purpose, created_at DESC);
 
 -- 2. Business Inquiries (Investors, Founders, Enterprise Clients, Corporate Training)
 CREATE TABLE IF NOT EXISTS inquiries (
@@ -331,3 +360,166 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 
 CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation_created
     ON chat_messages (conversation_id, created_at ASC);
+
+-- 16. Managed Client Platforms (Live Monitoring & Client Transparency Portals)
+CREATE TABLE IF NOT EXISTS managed_platforms (
+    id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_name           TEXT NOT NULL,
+    project_id            UUID REFERENCES projects(id) ON DELETE SET NULL,
+    base_url              TEXT NOT NULL,
+    health_path           TEXT NOT NULL DEFAULT '/healthz',
+    probe_interval_sec    INT NOT NULL DEFAULT 60 CHECK (probe_interval_sec >= 15),
+    telemetry_secret_hash TEXT NOT NULL DEFAULT '',
+    portal_token_hash     TEXT NOT NULL UNIQUE,
+    alert_emails          JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status                TEXT NOT NULL DEFAULT 'healthy' CHECK (status IN ('healthy', 'degraded', 'down', 'maintenance')),
+    last_checked_at       TIMESTAMPTZ,
+    last_uptime_pct       NUMERIC(5,2) NOT NULL DEFAULT 100.00,
+    ssl_expires_at        TIMESTAMPTZ,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TRIGGER trg_managed_platforms_updated_at
+    BEFORE UPDATE ON managed_platforms
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 17. Subscription Plans & Client Subscriptions (Paystack + Stripe + Dunning)
+CREATE TABLE IF NOT EXISTS subscription_plans (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    slug             TEXT NOT NULL UNIQUE,
+    name             TEXT NOT NULL,
+    currency         TEXT NOT NULL DEFAULT 'NGN' CHECK (currency IN ('NGN', 'USD', 'GBP', 'EUR')),
+    amount_cents     BIGINT NOT NULL CHECK (amount_cents >= 0),
+    billing_interval TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_interval IN ('monthly', 'quarterly', 'annual')),
+    features         JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_active        BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TRIGGER trg_subscription_plans_updated_at
+    BEFORE UPDATE ON subscription_plans
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS client_subscriptions (
+    id                       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_name              TEXT NOT NULL,
+    client_email             TEXT NOT NULL,
+    plan_id                  UUID REFERENCES subscription_plans(id) ON DELETE SET NULL,
+    platform_id              UUID REFERENCES managed_platforms(id) ON DELETE SET NULL,
+    gateway                  TEXT NOT NULL DEFAULT 'manual' CHECK (gateway IN ('paystack', 'stripe', 'manual')),
+    external_subscription_id TEXT NOT NULL DEFAULT '',
+    status                   TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'past_due', 'grace_period', 'paused', 'canceled', 'trialing')),
+    dunning_step             INT NOT NULL DEFAULT 0,
+    dunning_next_at          TIMESTAMPTZ,
+    enabled_features         JSONB NOT NULL DEFAULT '[]'::jsonb,
+    current_period_start     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    current_period_end       TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '30 days',
+    created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_client_subscriptions_status ON client_subscriptions (status, dunning_next_at);
+CREATE INDEX IF NOT EXISTS idx_client_subscriptions_email ON client_subscriptions (client_email);
+
+CREATE TRIGGER trg_client_subscriptions_updated_at
+    BEFORE UPDATE ON client_subscriptions
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 18. Incident Tickets (Auto-created on Downtime + Auto-Client Comms)
+CREATE TABLE IF NOT EXISTS incident_tickets (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_number      TEXT NOT NULL UNIQUE,
+    platform_id        UUID NOT NULL REFERENCES managed_platforms(id) ON DELETE CASCADE,
+    severity           TEXT NOT NULL DEFAULT 'P1' CHECK (severity IN ('P1', 'P2', 'P3')),
+    status             TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'investigating', 'resolved')),
+    title              TEXT NOT NULL,
+    reason             TEXT NOT NULL,
+    detected_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    resolved_at        TIMESTAMPTZ,
+    client_notified_at TIMESTAMPTZ,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_incident_tickets_platform_status ON incident_tickets (platform_id, status, detected_at DESC);
+
+CREATE TRIGGER trg_incident_tickets_updated_at
+    BEFORE UPDATE ON incident_tickets
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 19. Behind-the-Scenes Engineering Work Logs (Auto GitHub/Incident + Manual Care Hours)
+CREATE TABLE IF NOT EXISTS engineering_work_logs (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    platform_id       UUID NOT NULL REFERENCES managed_platforms(id) ON DELETE CASCADE,
+    incident_id       UUID REFERENCES incident_tickets(id) ON DELETE SET NULL,
+    source            TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('github_deploy', 'incident_fix', 'manual')),
+    category          TEXT NOT NULL DEFAULT 'maintenance' CHECK (category IN ('deployment', 'bugfix', 'security', 'infrastructure', 'optimization', 'maintenance')),
+    title             TEXT NOT NULL,
+    impact_summary    TEXT NOT NULL,
+    hours_spent       NUMERIC(6,2) NOT NULL DEFAULT 0 CHECK (hours_spent >= 0),
+    commit_sha        TEXT NOT NULL DEFAULT '',
+    performed_by      TEXT NOT NULL DEFAULT '',
+    is_client_visible BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_work_logs_platform_created ON engineering_work_logs (platform_id, created_at DESC);
+
+-- 20. Platform Daily Resource & Reliability Rollups
+CREATE TABLE IF NOT EXISTS platform_metrics_daily (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    platform_id       UUID NOT NULL REFERENCES managed_platforms(id) ON DELETE CASCADE,
+    metric_date       DATE NOT NULL,
+    uptime_pct        NUMERIC(5,2) NOT NULL DEFAULT 100.00,
+    avg_latency_ms    INT NOT NULL DEFAULT 0,
+    p95_latency_ms    INT NOT NULL DEFAULT 0,
+    checks_total      INT NOT NULL DEFAULT 0,
+    checks_failed     INT NOT NULL DEFAULT 0,
+    db_storage_mb     NUMERIC(10,2) NOT NULL DEFAULT 0,
+    media_storage_mb  NUMERIC(10,2) NOT NULL DEFAULT 0,
+    bandwidth_gb      NUMERIC(10,2) NOT NULL DEFAULT 0,
+    requests_served   BIGINT NOT NULL DEFAULT 0,
+    backups_completed INT NOT NULL DEFAULT 0,
+    emails_sent       INT NOT NULL DEFAULT 0,
+    tickets_resolved  INT NOT NULL DEFAULT 0,
+    engineering_hours NUMERIC(6,2) NOT NULL DEFAULT 0,
+    UNIQUE (platform_id, metric_date)
+);
+
+-- 21. Client Accountability Reports (Plain-English Value & Usage PDF + Email)
+CREATE TABLE IF NOT EXISTS client_reports (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_name  TEXT NOT NULL,
+    client_email TEXT NOT NULL,
+    platform_id  UUID NOT NULL REFERENCES managed_platforms(id) ON DELETE CASCADE,
+    period_start DATE NOT NULL,
+    period_end   DATE NOT NULL,
+    summary      JSONB NOT NULL DEFAULT '{}'::jsonb,
+    pdf_s3_key   TEXT NOT NULL DEFAULT '',
+    sent_at      TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_client_reports_platform ON client_reports (platform_id, period_end DESC);
+
+-- Executive Approval Queue (CEO / MD sign-off before sensitive GM/AM actions go live)
+CREATE TABLE IF NOT EXISTS approval_requests (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    action_type     TEXT NOT NULL,
+    target_type     TEXT NOT NULL DEFAULT '',
+    target_id       TEXT NOT NULL DEFAULT '',
+    title           TEXT NOT NULL,
+    payload         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status          TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'approved', 'rejected')),
+    requested_by    UUID REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_by     UUID REFERENCES users(id) ON DELETE SET NULL,
+    review_note     TEXT NOT NULL DEFAULT '',
+    reviewed_at     TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_approval_requests_status ON approval_requests (status, created_at DESC);

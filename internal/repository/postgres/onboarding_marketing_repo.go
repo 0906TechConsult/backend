@@ -187,6 +187,19 @@ func (s *Store) UpdateOnboardingStatus(ctx context.Context, id string, status do
 	return &ob, nil
 }
 
+// DeleteClientOnboarding permanently removes a client onboarding record by ID.
+func (s *Store) DeleteClientOnboarding(ctx context.Context, id string) error {
+	const q = `DELETE FROM client_onboardings WHERE id = $1`
+	ct, err := s.pool.Exec(ctx, q, id)
+	if err != nil {
+		return fmt.Errorf("delete client onboarding: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return domain.NewNotFoundError("client onboarding not found")
+	}
+	return nil
+}
+
 // ListMarketingRecipients returns distinct active emails matching the target audience segment.
 func (s *Store) ListMarketingRecipients(ctx context.Context, segment string) ([]string, error) {
 	segment = strings.ToLower(strings.TrimSpace(segment))
@@ -215,6 +228,28 @@ func (s *Store) ListMarketingRecipients(ctx context.Context, segment string) ([]
 		emails = append(emails, e)
 	}
 	return emails, rows.Err()
+}
+
+// BulkUpsertSubscribers inserts or reactivates multiple validated marketing subscribers.
+func (s *Store) BulkUpsertSubscribers(ctx context.Context, emails []string, subscriberType string) (int, error) {
+	if len(emails) == 0 {
+		return 0, nil
+	}
+	if subscriberType == "" {
+		subscriberType = "general"
+	}
+	const q = `
+		INSERT INTO subscribers (email, subscriber_type, status)
+		VALUES (LOWER($1), $2, 'active')
+		ON CONFLICT (email) DO UPDATE
+		SET status = 'active', updated_at = NOW()`
+	count := 0
+	for _, em := range emails {
+		if _, err := s.pool.Exec(ctx, q, em, subscriberType); err == nil {
+			count++
+		}
+	}
+	return count, nil
 }
 
 // CreateEmailCampaign inserts an email campaign record.

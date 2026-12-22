@@ -207,3 +207,13 @@ func (c *Client) GetJSON(ctx context.Context, key string, dst any) (bool, error)
 func (c *Client) DeleteCache(ctx context.Context, key string) error {
 	return c.rdb.Del(ctx, "cache:"+key).Err()
 }
+
+// Publish broadcasts a real-time event payload to a Redis Pub/Sub channel.
+func (c *Client) Publish(ctx context.Context, channel string, payload any) error {
+	return c.rdb.Publish(ctx, channel, payload).Err()
+}
+
+// Subscribe opens a Redis Pub/Sub subscription for SSE streaming.
+func (c *Client) Subscribe(ctx context.Context, channel string) *redis.PubSub {
+	return c.rdb.Subscribe(ctx, channel)
+}

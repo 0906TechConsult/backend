@@ -2,6 +2,7 @@
 package s3
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -173,4 +174,19 @@ func (c *Client) PresignGet(ctx context.Context, s3Key, filename string) (string
 		return "", fmt.Errorf("presign get object: %w", err)
 	}
 	return out.URL, nil
+}
+
+// PutObjectBytes uploads raw bytes (such as generated PDF reports) directly to S3/MinIO.
+func (c *Client) PutObjectBytes(ctx context.Context, s3Key, contentType string, data []byte) error {
+	_, err := c.s3Client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:        aws.String(c.bucket),
+		Key:           aws.String(s3Key),
+		ContentType:   aws.String(contentType),
+		ContentLength: aws.Int64(int64(len(data))),
+		Body:          bytes.NewReader(data),
+	})
+	if err != nil {
+		return fmt.Errorf("put object bytes: %w", err)
+	}
+	return nil
 }

@@ -161,35 +161,82 @@ func (s *Store) GetAttachmentByID(ctx context.Context, id string) (*domain.Attac
 	return &a, nil
 }
 
-// ListAuditLogs returns recent audit log entries.
-func (s *Store) ListAuditLogs(ctx context.Context, limit, offset int) ([]domain.AuditLog, error) {
+// ListAuditLogsFiltered returns paginated immutable audit log entries with actor metadata and total count.
+func (s *Store) ListAuditLogsFiltered(ctx context.Context, limit, offset int, action, resourceType, query string) ([]domain.AuditLog, int, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
 	if offset < 0 {
 		offset = 0
 	}
+
 	const q = `
-		SELECT id, actor_id, action, resource_type, resource_id, ip_address, user_agent, changes, created_at
-		FROM audit_logs
-		ORDER BY created_at DESC
+		SELECT
+			a.id,
+			a.actor_id,
+			COALESCE(u.full_name, ''),
+			COALESCE(u.email, ''),
+			COALESCE(u.role, ''),
+			a.action,
+			a.resource_type,
+			a.resource_id,
+			a.ip_address,
+			a.user_agent,
+			a.changes,
+			a.created_at,
+			COUNT(*) OVER() AS total_count
+		FROM audit_logs a
+		LEFT JOIN users u ON u.id = a.actor_id
+		WHERE ($3 = '' OR a.action ILIKE '%' || $3 || '%')
+		  AND ($4 = '' OR a.resource_type = $4)
+		  AND (
+		    $5 = ''
+		    OR a.action ILIKE '%' || $5 || '%'
+		    OR a.resource_type ILIKE '%' || $5 || '%'
+		    OR a.resource_id ILIKE '%' || $5 || '%'
+		    OR COALESCE(a.ip_address, '') ILIKE '%' || $5 || '%'
+		    OR COALESCE(u.full_name, '') ILIKE '%' || $5 || '%'
+		    OR COALESCE(u.email, '') ILIKE '%' || $5 || '%'
+		  )
+		ORDER BY a.created_at DESC
 		LIMIT $1 OFFSET $2`
 
-	rows, err := s.pool.Query(ctx, q, limit, offset)
+	rows, err := s.pool.Query(ctx, q, limit, offset, action, resourceType, query)
 	if err != nil {
-		return nil, fmt.Errorf("list audit logs: %w", err)
+		return nil, 0, fmt.Errorf("list audit logs: %w", err)
 	}
 	defer rows.Close()
 
 	out := make([]domain.AuditLog, 0)
+	total := 0
 	for rows.Next() {
 		var a domain.AuditLog
-		if err := rows.Scan(&a.ID, &a.ActorID, &a.Action, &a.ResourceType, &a.ResourceID, &a.IPAddress, &a.UserAgent, &a.Changes, &a.CreatedAt); err != nil {
-			return nil, fmt.Errorf("scan audit log: %w", err)
+		if err := rows.Scan(
+			&a.ID,
+			&a.ActorID,
+			&a.ActorName,
+			&a.ActorEmail,
+			&a.ActorRole,
+			&a.Action,
+			&a.ResourceType,
+			&a.ResourceID,
+			&a.IPAddress,
+			&a.UserAgent,
+			&a.Changes,
+			&a.CreatedAt,
+			&total,
+		); err != nil {
+			return nil, 0, fmt.Errorf("scan audit log: %w", err)
 		}
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
+}
+
+// ListAuditLogs returns recent audit log entries.
+func (s *Store) ListAuditLogs(ctx context.Context, limit, offset int) ([]domain.AuditLog, error) {
+	logs, _, err := s.ListAuditLogsFiltered(ctx, limit, offset, "", "", "")
+	return logs, err
 }
 
 // AssignInquiry assigns an inquiry to a staff/admin/partner user and records an audit log.
@@ -446,4 +493,76 @@ func (s *Store) ListStalePendingAttachments(ctx context.Context, limit int) ([]d
 func (s *Store) MarkAttachmentDeleted(ctx context.Context, id string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE attachments SET status = 'deleted' WHERE id = $1`, id)
 	return err
+}
+
+// CreateStaffInvite persists a new single-use staff registration invite.
+func (s *Store) CreateStaffInvite(ctx context.Context, inv *domain.StaffInvite) error {
+	const q = `
+		INSERT INTO staff_invites (email, role, token_hash, invited_by, expires_at)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id, created_at`
+	err := s.pool.QueryRow(ctx, q, inv.Email, string(inv.Role), inv.TokenHash, inv.InvitedBy, inv.ExpiresAt).
+		Scan(&inv.ID, &inv.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("insert staff invite: %w", err)
+	}
+	return nil
+}
+
+// GetValidStaffInviteByTokenHash looks up an unused, unexpired staff invite by its SHA-256 token hash.
+func (s *Store) GetValidStaffInviteByTokenHash(ctx context.Context, tokenHash string) (*domain.StaffInvite, error) {
+	const q = `
+		SELECT id, email, role, token_hash, invited_by, expires_at, used_at, created_at
+		FROM staff_invites
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()`
+	var inv domain.StaffInvite
+	var role string
+	err := s.pool.QueryRow(ctx, q, tokenHash).Scan(
+		&inv.ID, &inv.Email, &role, &inv.TokenHash, &inv.InvitedBy, &inv.ExpiresAt, &inv.UsedAt, &inv.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.NewValidationError("invalid or expired invite code", map[string]string{
+				"invite_code": "invalid, already used, or expired",
+			})
+		}
+		return nil, fmt.Errorf("get staff invite: %w", err)
+	}
+	inv.Role = domain.Role(role)
+	return &inv, nil
+}
+
+// MarkStaffInviteUsed marks a staff invite as consumed.
+func (s *Store) MarkStaffInviteUsed(ctx context.Context, id string) error {
+	const q = `UPDATE staff_invites SET used_at = NOW() WHERE id = $1 AND used_at IS NULL`
+	_, err := s.pool.Exec(ctx, q, id)
+	return err
+}
+
+// ListStaffInvites returns recent staff registration invites for admin review.
+func (s *Store) ListStaffInvites(ctx context.Context) ([]domain.StaffInvite, error) {
+	const q = `
+		SELECT id, email, role, token_hash, invited_by, expires_at, used_at, created_at
+		FROM staff_invites
+		ORDER BY created_at DESC
+		LIMIT 100`
+	rows, err := s.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list staff invites: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.StaffInvite, 0)
+	for rows.Next() {
+		var inv domain.StaffInvite
+		var role string
+		if err := rows.Scan(
+			&inv.ID, &inv.Email, &role, &inv.TokenHash, &inv.InvitedBy, &inv.ExpiresAt, &inv.UsedAt, &inv.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan staff invite: %w", err)
+		}
+		inv.Role = domain.Role(role)
+		out = append(out, inv)
+	}
+	return out, rows.Err()
 }

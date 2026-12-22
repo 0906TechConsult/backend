@@ -408,8 +408,8 @@ func (s *AppService) RegisterStaffAccount(ctx context.Context, in RegisterStaffI
 	} else {
 		in.Email = cleanEmail
 	}
-	if len(in.Password) < 10 {
-		fields["password"] = "must be at least 10 characters"
+	if pwErr := ValidatePasswordStrength(in.Password); pwErr != "" {
+		fields["password"] = pwErr
 	}
 
 	if in.InviteCode == "" {

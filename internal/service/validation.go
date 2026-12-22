@@ -4,7 +4,32 @@ import (
 	"net/mail"
 	"regexp"
 	"strings"
+	"unicode"
 )
+
+// ValidatePasswordStrength enforces enterprise password policy (12+ chars, upper, lower, digit, symbol).
+func ValidatePasswordStrength(password string) string {
+	if len(password) < 12 {
+		return "must be at least 12 characters"
+	}
+	var hasUpper, hasLower, hasDigit, hasSymbol bool
+	for _, r := range password {
+		switch {
+		case unicode.IsUpper(r):
+			hasUpper = true
+		case unicode.IsLower(r):
+			hasLower = true
+		case unicode.IsDigit(r):
+			hasDigit = true
+		case unicode.IsPunct(r) || unicode.IsSymbol(r):
+			hasSymbol = true
+		}
+	}
+	if !hasUpper || !hasLower || !hasDigit || !hasSymbol {
+		return "must include uppercase, lowercase, number, and symbol"
+	}
+	return ""
+}
 
 var (
 	emailTLDRegex   = regexp.MustCompile(`^[a-zA-Z]{2,24}$`)

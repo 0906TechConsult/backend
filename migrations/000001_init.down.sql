@@ -29,6 +29,7 @@ DROP TABLE IF EXISTS outbox_events;
 DROP TABLE IF EXISTS attachments;
 DROP TABLE IF EXISTS services;
 DROP TABLE IF EXISTS inquiries;
+DROP TABLE IF EXISTS staff_invites;
 DROP TABLE IF EXISTS users;
 
 DROP FUNCTION IF EXISTS set_updated_at();

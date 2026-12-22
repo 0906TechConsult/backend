@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT NOT NULL UNIQUE,
     full_name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'staff', 'partner')),
+    role TEXT NOT NULL CHECK (role IN ('admin', 'account_manager', 'support', 'staff', 'partner')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -27,6 +27,20 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TRIGGER trg_users_updated_at
     BEFORE UPDATE ON users
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS staff_invites (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'account_manager', 'support', 'staff', 'partner')),
+    token_hash TEXT NOT NULL UNIQUE,
+    invited_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_staff_invites_email ON staff_invites (email);
+CREATE INDEX IF NOT EXISTS idx_staff_invites_created ON staff_invites (created_at DESC);
 
 -- 2. Business Inquiries (Investors, Founders, Enterprise Clients, Corporate Training)
 CREATE TABLE IF NOT EXISTS inquiries (

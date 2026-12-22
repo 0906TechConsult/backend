@@ -21,10 +21,10 @@ import (
 const MaxUploadBytes int64 = 25 * 1024 * 1024 // 25 MiB
 
 var allowedContentTypes = map[string]struct{}{
-	"application/pdf":                                                         {},
-	"image/png":                                                               {},
-	"image/jpeg":                                                              {},
-	"image/webp":                                                              {},
+	"application/pdf": {},
+	"image/png":       {},
+	"image/jpeg":      {},
+	"image/webp":      {},
 	"application/vnd.openxmlformats-officedocument.presentationml.presentation": {},
 	"application/vnd.openxmlformats-officedocument.wordprocessingml.document":   {},
 }

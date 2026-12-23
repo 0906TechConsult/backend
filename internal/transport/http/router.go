@@ -109,6 +109,14 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				Post("/logout", h.Logout)
 			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
 				Get("/me", h.AuthMe)
+			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
+				Get("/mfa/status", h.AuthMFAStatus)
+			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
+				Post("/mfa/enroll", h.AuthMFAEnroll)
+			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
+				Post("/mfa/confirm", h.AuthMFAConfirm)
+			auth.With(AuthMiddleware(cfg.Security.JWTSecret, rdb, log)).
+				Post("/mfa/disable", h.AuthMFADisable)
 		})
 
 		// Protected Super Admin / Admin / Account Manager / Support / Staff / Partner Portal

@@ -156,6 +156,7 @@ func (h *Handler) PresignUpload(w http.ResponseWriter, r *http.Request) {
 type loginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	MFACode  string `json:"mfa_code,omitempty"`
 }
 
 // Login authenticates a portal user and returns a JWT/refresh token pair.
@@ -166,7 +167,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pair, err := h.svc.Login(r.Context(), req.Email, req.Password)
+	pair, err := h.svc.LoginWithMFA(r.Context(), req.Email, req.Password, req.MFACode)
 	if err != nil {
 		WriteError(w, r, h.log, err)
 		return

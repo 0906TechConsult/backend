@@ -85,6 +85,10 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 		v1.Get("/portal/{token}/status", h.GetClientPortalStatus)
 		// Signed License / Retainer Enforcement API for client websites & apps
 		v1.Get("/license/status", h.GetLicenseStatus)
+		// Verified Client Testimonials (submit pending / list approved)
+		v1.Get("/testimonials", h.PublicListTestimonials)
+		v1.With(RateLimitMiddleware(rdb, log, "testimonials", cfg.Rate.InquiryRPM)).
+			Post("/testimonials", h.PublicSubmitTestimonial)
 
 		// Authentication & Account Recovery / Bootstrap
 		v1.Route("/auth", func(auth chi.Router) {
@@ -157,6 +161,8 @@ func NewRouter(cfg *config.Config, h *Handler, rdb *redis.Client, log *slog.Logg
 				am.Post("/platforms", h.AdminCreatePlatform)
 				am.Get("/approvals", h.AdminListApprovals)
 				am.Post("/approvals", h.AdminCreateApproval)
+				am.Get("/testimonials", h.AdminListTestimonials)
+				am.Patch("/testimonials/{id}/status", h.AdminUpdateTestimonialStatus)
 				am.Get("/plans", h.AdminListPlans)
 				am.Get("/subscriptions", h.AdminListSubscriptions)
 				am.Post("/subscriptions", h.AdminCreateSubscription)

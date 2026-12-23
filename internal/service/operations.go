@@ -353,8 +353,23 @@ func (s *AppService) ListApprovalRequests(ctx context.Context, status string, li
 }
 
 // ReviewApprovalRequest records a super_admin decision on a pending approval request.
+// When a token_topup request is approved, it automatically credits the target platform's email token ledger.
 func (s *AppService) ReviewApprovalRequest(ctx context.Context, id, reviewerID, decision, note string) (*postgres.ApprovalRequest, error) {
-	return s.store.ReviewApprovalRequest(ctx, id, reviewerID, decision, note)
+	res, err := s.store.ReviewApprovalRequest(ctx, id, reviewerID, decision, note)
+	if err != nil {
+		return nil, err
+	}
+	if decision == "approved" && res.ActionType == "token_topup" && res.TargetID != "" && len(res.Payload) > 0 {
+		var p struct {
+			Tokens int64 `json:"tokens"`
+		}
+		if err := json.Unmarshal(res.Payload, &p); err == nil && p.Tokens > 0 {
+			if _, err := s.store.CreditPlatformTokens(ctx, res.TargetID, p.Tokens, res.ID, reviewerID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return res, nil
 }
 
 // UpdateSubscriptionStatus lets Admins/Super Admins override subscription status (e.g. after bank transfer).
@@ -377,11 +392,14 @@ type LicenseStatusPayload struct {
 	BannerMessage   string   `json:"banner_message"`
 	SSLExpiresAt    string   `json:"ssl_expires_at,omitempty"`
 	EnabledFeatures []string `json:"enabled_features"`
+	ActiveFeatures  []string `json:"active_features"`
+	PausedFeatures  []string `json:"paused_features"`
 	CheckedAt       string   `json:"checked_at"`
 	Signature       string   `json:"signature"`
 }
 
-// GetSignedLicenseStatus returns a signed retainer status payload for graceful client-side enforcement.
+// GetSignedLicenseStatus returns a signed retainer status payload for graceful soft feature-gating.
+// The client's public_website always remains active while managed add-ons pause gracefully when unpaid.
 func (s *AppService) GetSignedLicenseStatus(ctx context.Context, platformID string) (*LicenseStatusPayload, error) {
 	if _, err := uuid.Parse(platformID); err != nil {
 		return nil, domain.NewValidationError("invalid platform_id", nil)
@@ -393,21 +411,32 @@ func (s *AppService) GetSignedLicenseStatus(ctx context.Context, platformID stri
 	sub, _ := s.store.GetSubscriptionByPlatformID(ctx, platformID)
 
 	status := "active"
-	banner := "Your 0906 Technologies retainer is active."
-	features := []string{}
+	banner := "Your 0906 Technologies care plan is active."
+	features := []string{"email_marketing", "client_portal", "automated_forms", "live_chat"}
 	if sub != nil {
 		status = string(sub.Status)
-		_ = json.Unmarshal(sub.EnabledFeatures, &features)
+		var parsed []string
+		if err := json.Unmarshal(sub.EnabledFeatures, &parsed); err == nil && len(parsed) > 0 {
+			features = parsed
+		}
 		switch sub.Status {
 		case domain.SubPastDue:
-			banner = "Payment overdue. Please settle your retainer invoice to avoid service interruption."
+			banner = "Payment overdue. Please settle your care plan to avoid pausing managed add-ons."
 		case domain.SubGracePeriod:
-			banner = "Grace period active. Service features will pause soon unless payment is confirmed."
+			banner = "Grace period active. Your public website remains live, while managed add-ons will pause soon unless renewed."
 		case domain.SubPaused:
-			banner = "Service paused pending retainer renewal. Contact 0906 Technologies billing to reactivate immediately."
+			banner = "Managed add-ons are paused pending renewal. Your public website remains online — renew anytime to unlock instantly."
 		case domain.SubCanceled:
-			banner = "Subscription ended. Contact 0906 Technologies to restore managed services."
+			banner = "Subscription ended. Your public website remains online; contact 0906 Technologies to restore managed add-ons."
 		}
+	}
+
+	activeFeatures := []string{"public_website"}
+	pausedFeatures := []string{}
+	if status == string(domain.SubPaused) || status == string(domain.SubCanceled) {
+		pausedFeatures = append(pausedFeatures, features...)
+	} else {
+		activeFeatures = append(activeFeatures, features...)
 	}
 
 	sslExp := ""
@@ -415,7 +444,7 @@ func (s *AppService) GetSignedLicenseStatus(ctx context.Context, platformID stri
 		sslExp = plat.SSLExpiresAt.UTC().Format(time.RFC3339)
 	}
 	checkedAt := time.Now().UTC().Format(time.RFC3339)
-	sigInput := fmt.Sprintf("%s|%s|%s", platformID, status, checkedAt)
+	sigInput := fmt.Sprintf("%s|%s|%s|%s", platformID, status, strings.Join(activeFeatures, ","), checkedAt)
 	secret := strings.TrimSpace(s.cfg.Webhooks.MonitorSecret)
 	if secret == "" {
 		secret = s.cfg.Security.JWTSecret
@@ -429,6 +458,8 @@ func (s *AppService) GetSignedLicenseStatus(ctx context.Context, platformID stri
 		BannerMessage:   banner,
 		SSLExpiresAt:    sslExp,
 		EnabledFeatures: features,
+		ActiveFeatures:  activeFeatures,
+		PausedFeatures:  pausedFeatures,
 		CheckedAt:       checkedAt,
 		Signature:       hex.EncodeToString(mac.Sum(nil)),
 	}, nil

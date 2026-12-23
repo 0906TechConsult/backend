@@ -551,6 +551,11 @@ func (s *AppService) GetSiteSettings(ctx context.Context) (map[string]json.RawMe
 
 // Login authenticates a user and issues an access JWT + Redis-backed refresh token.
 func (s *AppService) Login(ctx context.Context, email, password string) (*TokenPair, error) {
+	return s.LoginWithMFA(ctx, email, password, "")
+}
+
+// LoginWithMFA authenticates a user, enforcing TOTP/recovery code verification when MFA is enabled.
+func (s *AppService) LoginWithMFA(ctx context.Context, email, password, mfaCode string) (*TokenPair, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" || password == "" {
 		return nil, domain.NewValidationError("email and password are required", nil)
@@ -583,6 +588,24 @@ func (s *AppService) Login(ctx context.Context, email, password string) (*TokenP
 			_ = s.redis.RecordFailedLogin(ctx, email, 15*time.Minute)
 		}
 		return nil, domain.NewUnauthorizedError("invalid credentials")
+	}
+
+	// Enforce 2FA/MFA when enabled on the user account
+	if mfaEnabled, mfaErr := s.GetMFAStatus(ctx, user.ID); mfaErr == nil && mfaEnabled {
+		if strings.TrimSpace(mfaCode) == "" {
+			return nil, &domain.AppError{
+				Err:     domain.ErrUnauthorized,
+				Code:    "MFA_REQUIRED",
+				Message: "two-factor authentication code is required",
+			}
+		}
+		validMFA, _ := s.VerifyUserMFACode(ctx, user.ID, mfaCode)
+		if !validMFA {
+			if s.redis != nil {
+				_ = s.redis.RecordFailedLogin(ctx, email, 15*time.Minute)
+			}
+			return nil, domain.NewUnauthorizedError("invalid 6-digit authenticator or recovery code")
+		}
 	}
 
 	if s.redis != nil {

@@ -74,3 +74,32 @@ func (s *AppService) DisableMFA(ctx context.Context, userID, code string) error 
 	}
 	return s.store.DisableUserMFA(ctx, userID)
 }
+
+// VerifyUserMFACode validates either a 6-digit TOTP code or a single-use recovery code.
+func (s *AppService) VerifyUserMFACode(ctx context.Context, userID, code string) (bool, error) {
+	st, err := s.store.GetUserMFA(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	if !st.Enabled {
+		return true, nil
+	}
+	clean := strings.TrimSpace(code)
+	if clean == "" {
+		return false, nil
+	}
+	secret, err := security.DecryptSecret(s.cfg.Security.JWTSecret, st.SecretEnc)
+	if err == nil && security.VerifyTOTP(secret, clean, time.Now().UTC()) {
+		return true, nil
+	}
+	// Check single-use recovery codes
+	hashed := security.HashToken(strings.ToUpper(clean))
+	for i, h := range st.RecoveryHashes {
+		if h == hashed {
+			remaining := append(st.RecoveryHashes[:i], st.RecoveryHashes[i+1:]...)
+			_ = s.store.UpdateUserRecoveryHashes(ctx, userID, remaining)
+			return true, nil
+		}
+	}
+	return false, nil
+}

@@ -217,3 +217,12 @@ func (c *Client) Publish(ctx context.Context, channel string, payload any) error
 func (c *Client) Subscribe(ctx context.Context, channel string) *redis.PubSub {
 	return c.rdb.Subscribe(ctx, channel)
 }
+
+// ClaimIdempotencyKey atomically claims a webhook/operation key with TTL.
+// Returns true if claimed (first time seen), false if already processed (duplicate/replay).
+func (c *Client) ClaimIdempotencyKey(ctx context.Context, scope, id string, ttl time.Duration) (bool, error) {
+	if id == "" {
+		return true, nil
+	}
+	return c.rdb.SetNX(ctx, "idem:"+scope+":"+security.HashToken(id), "1", ttl).Result()
+}

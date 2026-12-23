@@ -661,6 +661,11 @@ func (s *AppService) HandlePaystackWebhook(ctx context.Context, rawBody []byte) 
 	if !paid && !failed {
 		return nil
 	}
+	if s.redis != nil && ev.Data.Reference != "" {
+		if claimed, err := s.redis.ClaimIdempotencyKey(ctx, "paystack", ev.Event+":"+ev.Data.Reference, 24*time.Hour); err == nil && !claimed {
+			return nil
+		}
+	}
 	currency := strings.ToUpper(ev.Data.Currency)
 	if currency == "" {
 		currency = "NGN"
@@ -696,6 +701,11 @@ func (s *AppService) HandleStripeWebhook(ctx context.Context, rawBody []byte) er
 	failed := ev.Type == "invoice.payment_failed"
 	if !paid && !failed {
 		return nil
+	}
+	if s.redis != nil && ev.Data.Object.ID != "" {
+		if claimed, err := s.redis.ClaimIdempotencyKey(ctx, "stripe", ev.Type+":"+ev.Data.Object.ID, 24*time.Hour); err == nil && !claimed {
+			return nil
+		}
 	}
 	currency := strings.ToUpper(ev.Data.Object.Currency)
 	if currency == "" {
